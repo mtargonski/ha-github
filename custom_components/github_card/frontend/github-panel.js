@@ -63,7 +63,7 @@ function issueColumnTitle(key, copy) {
  *   notifications, and the title bar hidden (the tabs and the menu button stay).
  */
 
-const GITHUB_PANEL_VERSION = "2.27.4-dev.8.3";
+const GITHUB_PANEL_VERSION = "2.27.4-dev.9";
 // No Activity tab since 2.3.0: the Repositories tab shows the same; /github-config/activity opens Repositories.
 // Your own first (repositories, issues, pull requests), then the followed repositories of other accounts and theirs
 const GITHUB_PANEL_TABS = ["owned", "myissues", "issuesboard", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
@@ -2426,7 +2426,9 @@ class GitHubPanel extends HTMLElement {
 
   async _loadSettings() {
     try {
-      this._settings = (await this._hass.callWS({ type: "github_card/settings" })).settings;
+      const response = await this._hass.callWS({ type: "github_card/settings" });
+      this._settings = response.settings;
+      this._workflowStatus = response.workflow_status;
     } catch (_err) {
       this._settings = this._settings || { filter: "", suggest_starred: true, ignore_archived: false, notify_issues: false, notify_pulls: false, notify_releases: false, refresh_minutes: 15 };
       this._loadFailed = true;
@@ -4546,6 +4548,31 @@ class GitHubPanelSettings {
       </div>`;
   }
 
+  _workflowSettingsHtml() {
+    const esc = githubPanelEsc;
+    const pl = this._lang() === "pl";
+    const text = (en, polish) => pl ? polish : en;
+    const field = (key, title, placeholder = "", type = "text") => `<label class="ctl"><span>${esc(title)}</span><div class="field"><input type="${type}" data-key="${key}" ${type==="number"?'min="5" max="1440" step="1"':'maxlength="1000" spellcheck="false"'} value="${esc(String(this._value(key) ?? ""))}" placeholder="${esc(placeholder)}"></div></label>`;
+    const toggle = (key, title) => `<label class="row toggle"><div class="who"><span class="n">${esc(title)}</span></div><input type="checkbox" class="sw" role="switch" data-key="${key}"${this._value(key)?" checked":""}></label>`;
+    const targets = Object.keys(this._hass?.services?.notify || {}).filter(name => /^mobile_app_[a-z0-9_]+$/.test(name)).map(name=>"notify."+name).sort();
+    const statuses = {disabled:text("Disabled","Wyłączone"),baseline:text("Initial baseline saved","Zapisano stan początkowy"),ok:text("Last scan successful","Ostatni odczyt poprawny"),recipient_unavailable:text("Recipient unavailable","Odbiorca niedostępny"),delivery_failed:text("Delivery failed","Błąd wysyłki"),rate_limit:text("API limit – backoff","Limit API – wstrzymano odczyt")};
+    const status = this._workflowStatus || "disabled";
+    const saveError = this._workflowSaveError ? `<p class="note warn" role="alert">${esc(text("Settings not saved. Check exact repository names, recipients, prefix and scan interval.","Nie zapisano ustawień. Sprawdź nazwy repozytoriów, odbiorców, prefiks i odstęp odczytu."))}</p>` : "";
+    return `<div class="card list" data-issue-workflow>
+      <div class="lhead"><h2 class="lname">${esc(text("Issue workflow notifications","Powiadomienia o zadaniach"))}</h2></div>
+      <div class="rows">${toggle("issue_notify_enabled",text("Enable workflow monitoring","Włącz monitorowanie zadań"))}</div>
+      ${field("issue_notify_repositories",text("Repositories (up to 5, comma-separated)","Repozytoria (do 5, oddzielone przecinkami)"),"owner/repository")}
+      ${field("issue_notify_prefix",text("Status label prefix","Prefiks etykiety statusu"),"status")}
+      ${field("issue_notify_statuses",text("Notify on entering these statuses (empty = all)","Powiadamiaj o przejściu do statusów (puste = wszystkie)"),"testing,done")}
+      ${field("issue_notify_minutes",text("Scan interval (minutes)","Odstęp sprawdzania (minuty)"),"5","number")}
+      ${field("issue_notify_targets",text("Mobile notify actions (up to 5, comma-separated)","Odbiorcy mobilni (do 5, oddzieleni przecinkami)"),"notify.mobile_app_phone")}
+      ${targets.length?`<small class="note">${esc(text("Available recipients: ","Dostępni odbiorcy: ")+targets.join(", "))}</small>`:""}
+      <div class="rows">${toggle("issue_notify_new",text("New issues","Nowe zgłoszenia"))}${toggle("issue_notify_closed",text("Completed issues (done or closed)","Zakończone zadania (done lub zamknięte)"))}${toggle("issue_notify_events",text("Emit aggregate HA events","Emituj zbiorcze zdarzenia HA"))}</div>
+      <p class="note">${esc(text("Explicit recipients only. Push messages and events contain counts, not private titles or links. First scan is silent. Changes between scans can be missed. Monitoring needs at least one repository and a recipient or events.","Tylko jawnie wskazani odbiorcy. Push i zdarzenia zawierają liczniki, bez prywatnych tytułów i linków. Pierwszy odczyt jest cichy. Zmiany między odczytami mogą zostać pominięte. Wymagane repozytorium i odbiorca lub zdarzenia."))}</p>
+      <p class="note" role="status">${esc(text("Monitoring: ","Monitorowanie: ")+(statuses[status] || status))}</p>${saveError}
+      </div>`;
+  }
+
   _renderSettings() {
     const host = this.shadowRoot.getElementById?.("settings");
     if (!host) return;
@@ -4584,6 +4611,7 @@ class GitHubPanelSettings {
           <small class="note">${esc(this._t("s_refresh_hint"))}</small>
         </div>
       </div>
+      ${this._workflowSettingsHtml()}
       ${this._ownedSettingsHtml(toggle)}
       ${this._ghSettingsHtml()}
       <div class="card list">
@@ -4676,6 +4704,7 @@ class GitHubPanelSettings {
 
   async _save() {
     const draft = { ...this._draft };
+    this._workflowSaveError = false;
     if ("refresh_minutes" in draft) {
       const n = Math.round(Number(draft.refresh_minutes));
       draft.refresh_minutes = Number.isFinite(n)
@@ -4686,6 +4715,10 @@ class GitHubPanelSettings {
       const n = Math.round(Number(draft.owned_refresh_minutes));
       draft.owned_refresh_minutes = Number.isFinite(n) ? Math.min(GITHUB_PANEL_MAX_REFRESH, Math.max(0, n)) : this._settings.owned_refresh_minutes;
     }
+    if ("issue_notify_minutes" in draft) {
+      const n = Math.round(Number(draft.issue_notify_minutes));
+      draft.issue_notify_minutes = Number.isFinite(n) ? Math.min(1440, Math.max(5,n)) : 5;
+    }
     if ("branch_age_days" in draft) {
       const n = Math.round(Number(draft.branch_age_days));
       draft.branch_age_days = Number.isFinite(n) ? Math.min(GITHUB_PANEL_MAX_BRANCH_AGE, Math.max(0, n)) : this._settings.branch_age_days;
@@ -4694,11 +4727,13 @@ class GitHubPanelSettings {
       const res = await this._hass.callWS({ type: "github_card/update_settings", ...draft });
       if (res.ok) {
         this._settings = res.settings;
+        this._workflowStatus = res.workflow_status;
         this._draft = {};
         this._saved = true;
         this._syncBare();
-      }
+      } else if (Object.keys(draft).some(k=>k.startsWith("issue_notify_"))) this._workflowSaveError = true;
     } catch (err) {
+      if (Object.keys(draft).some(k=>k.startsWith("issue_notify_"))) this._workflowSaveError = true;
       console.error("GitHub panel: could not save the settings", err);
     }
     this._renderSettings();
