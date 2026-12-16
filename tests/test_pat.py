@@ -421,3 +421,39 @@ def test_merge_mine_own_private_pulls_only():
     assert {row["number"] for row in merge_mine(public, private)["pulls"]} == {1, 2}
     private.login = "other"
     assert merge_mine(public, private)["pat_error"] == "account_mismatch"
+
+
+async def test_private_mine_search_uses_pat_and_filters_public_or_other_authors(hass, entry, aioclient_mock):
+    from custom_components.github_card.private_repositories import async_private_mine
+
+    def pr(number, name, private, author):
+        return {"number": number, "title": "PR", "author": {"login": author},
+                "repository": {"nameWithOwner": name, "isPrivate": private, "isArchived": False}}
+
+    aioclient_mock.post(GRAPHQL_URL, json={"data": {"viewer": {"login": "owner"}, "search": {
+        "nodes": [pr(1, "collab/private", True, "owner"), pr(2, "owner/public", False, "owner"),
+                  pr(3, "owner/private", True, "other")], "pageInfo": {"hasNextPage": False}}}})
+    with patch("custom_components.github_card.private_repositories.validate_pat", AsyncMock(return_value="owner")):
+        result = await async_private_mine(hass, SECRET)
+    assert result.error is None
+    assert [row["number"] for row in result.items.pulls] == [1]
+    assert result.repositories == [{"name": "collab/private", "private": True}]
+    assert aioclient_mock.mock_calls[0][3]["Authorization"] == f"Bearer {SECRET}"
+    assert SECRET not in str(result)
+
+
+async def test_private_snapshot_adds_stats_and_global_coverage(hass, entry, aioclient_mock):
+    from custom_components.github_card.private_repositories import global_counts
+
+    with patch("custom_components.github_card.private_repositories.async_private_owned",
+               AsyncMock(return_value=PrivateOwned([private_repository(PRIVATE)], "owner"))):
+        aioclient_mock.post(GRAPHQL_URL, json={"data": {"r0": {**NODE, "watchers": {"totalCount": 4},
+            "closedIssues": {"totalCount": 9}, "mergedPulls": {"totalCount": 3}}}})
+        result = await async_private_snapshot(hass, SECRET)
+    stats = result.repositories[0]["stats"]
+    assert stats["closed_issues_count"] == 9
+    assert stats["merged_pulls_count"] == 3
+    assert stats["subscribers_count"] == 4
+    counts = global_counts([*result.repositories, {"name": "owner/unknown", "stats": {}}])
+    assert counts["closed_issues_count"] == {"value": 9, "known": 1, "repositories": 2, "complete": False}
+    assert counts["downloads_total"]["value"] is None

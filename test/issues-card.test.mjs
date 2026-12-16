@@ -153,3 +153,20 @@ test("empty table and non-admin auto mode do not render private content", async 
   assert.doesNotMatch(c.shadowRoot.innerHTML, /owner\/private|alert\(1\)/);
   c.disconnectedCallback();
 });
+
+
+test("grouped tables share configured columns and hide empty optional fields", async () => {
+  const c = card(async () => ({total:2,issues:[
+    {...row,labels:[{name:"status:backlog"},{name:"field:irrelevant"},{name:"priority:high"},{name:"iteration:2"}]},
+    {...row,number:8,labels:[{name:"status:done"}]}
+  ]}));
+  c._config=issueCardConfig({repository:"owner/private",view_mode:"table",group_by_status:true,
+    table_columns:"status,issue,field:iteration,priority,field:missing",hide_empty_columns:true});
+  await c._load();
+  const headers=[...c.shadowRoot.innerHTML.matchAll(/<thead><tr>(.*?)<\/tr><\/thead>/g)].map(x=>x[1]);
+  assert.equal(headers.length,2);
+  assert.equal(headers[0],headers[1]);
+  assert.match(headers[0],/<th>Status<\/th><th>Zgłoszenie<\/th><th>iteration<\/th><th>Priorytet<\/th>/);
+  assert.doesNotMatch(headers[0],/missing/);
+  c.disconnectedCallback();
+});

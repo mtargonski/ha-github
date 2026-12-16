@@ -49,7 +49,7 @@ class GitHubPanelOwned {
   _ownedHandleHtml() {
     const t = this._ownedTodo;
     if (!t || t.busy) return "";
-    const errors = [...new Set([t.error, t.oauth_error, t.pat_error && `PAT: ${t.pat_error}`].filter(Boolean))];
+    const errors = [...new Set([t.error, t.oauth_error, t.pat_error && `PAT: ${t.pat_error}`, t.totals_limited ? (this._lang()==="pl"?"Niepełne liczniki (limity API).":"Partial totals (API limits).") : null].filter(Boolean))];
     const notes = errors.map((error) => `<div class="note bad" role="status">${githubPanelEsc(this._t("items_error", { error }))}</div>`).join("");
     const list = t.error && !t.pulls?.length ? "" : this._handleCardHtml(this._ownedPulls(), GITHUB_PANEL_OWNED_TODO, "copy-owned-handle", "nothing_to_handle_owned");
     return notes + list;
@@ -147,7 +147,7 @@ class GitHubPanelOwned {
         const row = this._owned?.repositories?.find((r) => r.name === repo && r.pat_only);
         const totals = data.totals?.[Object.keys(data.totals || {})[0]];
         if (row && totals) {
-          row.stats = { ...row.stats, issues_count: totals.issues, pulls_count: totals.pulls };
+          row.stats = { ...row.stats, issues_count: totals.issues, pulls_count: totals.pulls, ...(Number.isInteger(totals.closed_issues)?{closed_issues_count:totals.closed_issues}:{}), ...(Number.isInteger(totals.merged_pulls)?{merged_pulls_count:totals.merged_pulls}:{}), ...(Number.isInteger(totals.watchers)?{subscribers_count:totals.watchers}:{}) };
         }
       }
     } catch (err) {
@@ -250,15 +250,21 @@ class GitHubPanelOwned {
     };
     const errors = [...new Set([this._owned.error, this._owned.oauth_error, this._owned.pat_error && `PAT: ${this._owned.pat_error}`].filter(Boolean))];
     const notes = errors.map((error) => `<div class="note bad" role="status">${esc(this._t("items_error", { error }))}</div>`).join("");
+    const incomplete = all.length && ["issues_count","pulls_count","merged_pulls_count"].some(key => all.some(row => typeof row.stats?.[key] !== "number"));
+    const pl = this._lang() === "pl";
+    const global = this._owned.global_counts || {};
+    const accountMetrics = [["issues_count",pl?"Otwarte Issues":"Open issues"],["closed_issues_count",pl?"Zamknięte Issues":"Closed issues"],["pulls_count",pl?"Otwarte PR":"Open PRs"],["merged_pulls_count",pl?"Scalone PR":"Merged PRs"]];
+    const accountTotals = Object.keys(global).length ? `<div class="pb-filters">${accountMetrics.map(([key,title])=>{const metric=global[key]||{};return `<div class="pb-filter"><span>${esc(title)}</span><strong>${metric.value==null?"—":esc(this._nf(false).format(metric.value))}${metric.complete===false?"*":""}</strong><small>${esc(String(metric.known??0))}/${esc(String(metric.repositories??0))} ${pl?"repozytoriów":"repositories"}</small></div>`;}).join("")}</div><small>${pl?"Konto bez archiwów; * oznacza niepełne dane.":"Account excluding archived repositories; * means incomplete data."}</small>` : "";
+    const coverage = incomplete || this._owned.pat_error || this._owned.oauth_error ? `<div class="note" role="status">${esc(this._lang()==="pl"?"Liczniki obejmują tylko dostępne dane; brak danych nie jest zerem.":"Totals cover available data only; unknown is not zero.")}</div>` : "";
     const sub = [this._owned.login ? `github.com/${this._owned.login}` : "", this._fetchedLine(this._owned)].filter(Boolean).join(" · ");
     const sorts = GITHUB_PANEL_OWNED_SORTS.map(
       (v) => `<button data-owned-sort="${v}" aria-pressed="${v === this._ownedSort}">${esc(this._t(`sort_${v}`))}</button>`,
     ).join("");
     host.innerHTML = `
       ${top({ tone: this._owned.error ? "bad" : "", text: this._t("b_repos", { n: all.length }) }, sub,
-        `<div class="kpis">${this._kpiTilesHtml(sum, true)}</div>
+        `<div class="kpis">${this._kpiTilesHtml(sum, true)}</div>${accountTotals}
         <div class="chips"><label class="search">${githubPanelIcon("search")}<input type="search" data-owned-search placeholder="${esc(this._t("search"))}" aria-label="${esc(this._t("search"))}" value="${esc(this._ownedQuery)}"></label>
-          <span class="grow"></span><button class="act quiet" data-action="owned-refresh"${this._ownedBusy ? " disabled" : ""}>${githubPanelIcon("refresh")}${esc(this._t("refresh"))}</button></div>${notes}`)}
+          <span class="grow"></span><button class="act quiet" data-action="owned-refresh"${this._ownedBusy ? " disabled" : ""}>${githubPanelIcon("refresh")}${esc(this._t("refresh"))}</button></div>${notes}${coverage}`)}
       <div class="card list">
         <div class="lhead"><h2 class="lname">${esc(this._t("owned"))} · <span class="owned-count">${rows.length}</span></h2>
           <div class="seg" role="group" aria-label="${esc(this._t("sort_label"))}">${sorts}</div></div>

@@ -42,11 +42,13 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 
 from .account import access_token
+from .board_data import async_board_data
 from .branches import MAX_DELETE, async_branches, async_delete
 from .const import (
     CONF_BRANCH_AGE_DAYS,
     CONF_FILTER,
     CONF_ISSUE_BOARD_PREFIX,
+    CONF_ISSUE_BOARD_COLUMNS,
     CONF_HIDE_TOOLBAR,
     CONF_IGNORE_ARCHIVED,
     CONF_NOTIFY_ISSUES,
@@ -81,7 +83,7 @@ from .gh_cli import MAX_DESCRIPTION, MAX_HOMEPAGE, MAX_TOPICS, VISIBILITIES, asy
 from .issue_labels import async_issue_label_catalog
 from .items import async_items, async_mine, async_owned_todo, async_repo_items, current_items, current_todo
 from .owned import async_owned, current_owned
-from .private_repositories import async_private_items, async_private_snapshot, merge_owned, merge_todo, merge_mine, pat_token
+from .private_repositories import async_private_items, async_private_snapshot, async_private_mine, merge_owned, merge_todo, merge_mine, global_counts, pat_token
 from .repositories import async_add_repository, async_apply, async_overview, github_entry
 from .settings import PROTECT, RULESETS_FROM, config_entry, hide_toolbar, settings
 
@@ -265,7 +267,7 @@ async def _ws_mine(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     mine = await async_mine(hass, refresh=msg["refresh"])
     token = pat_token(hass)
     if token:
-        private = await async_private_snapshot(hass, token, refresh=msg["refresh"])
+        private = await async_private_mine(hass, token)
         connection.send_result(msg["id"], merge_mine(mine, private))
     else:
         connection.send_result(msg["id"], mine.as_dict())
@@ -284,7 +286,7 @@ async def _ws_owned(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         private = await async_private_snapshot(hass, token, refresh=True) if msg["refresh"] else await async_private_snapshot(hass, token)
         connection.send_result(msg["id"], merge_owned(public, private))
     else:
-        connection.send_result(msg["id"], public.as_dict())
+        connection.send_result(msg["id"], {**public.as_dict(), "global_counts": global_counts(public.repositories, bool(public.error))})
 
 
 @websocket_api.websocket_command(
@@ -309,6 +311,7 @@ async def _ws_owned_todo(hass: HomeAssistant, connection: websocket_api.ActiveCo
         vol.Optional("repository", default=""): vol.All(str, vol.Length(max=200)),
         vol.Optional("refresh", default=False): bool,
         vol.Optional("include_catalog", default=False): bool,
+        vol.Optional("board_state"): vol.In(("OPEN", "CLOSED", "ALL")),
     }
 )
 @websocket_api.require_admin
@@ -316,6 +319,9 @@ async def _ws_owned_todo(hass: HomeAssistant, connection: websocket_api.ActiveCo
 async def _ws_dashboard_issues(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """Return only open issues for an administrator's dashboard, never a credential."""
     repo = msg["repository"].strip()
+    if "board_state" in msg:
+        connection.send_result(msg["id"], await async_board_data(hass, msg["board_state"], repo, msg["refresh"]))
+        return
     token = pat_token(hass)
     oauth = access_token(hass, github_entry(hass))
     if repo:
@@ -496,6 +502,7 @@ async def _ws_settings(hass: HomeAssistant, connection: websocket_api.ActiveConn
     {
         vol.Required("type"): f"{DOMAIN}/update_settings",
         vol.Optional(CONF_ISSUE_BOARD_PREFIX): vol.All(str, vol.Match(r"^[a-z0-9][a-z0-9_.-]{0,39}$")),
+        vol.Optional(CONF_ISSUE_BOARD_COLUMNS): vol.All(str, vol.Length(max=500), vol.Match(r"^[a-z0-9_,:.-]+$")),
         vol.Optional(CONF_FILTER): vol.All(str, vol.Length(max=MAX_FILTER_LENGTH)),
         vol.Optional(CONF_SUGGEST_STARRED): bool,
         vol.Optional(CONF_IGNORE_ARCHIVED): bool,

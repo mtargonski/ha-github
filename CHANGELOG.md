@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.27.4-dev.8.3 - 2026-12-16
+
+### Complete dev.8 candidate
+- Issues Board reads open and closed issues from authorized owned repositories, including repositories with no issues; server-side repository scope and state, bounded catalog and item reads, dynamic empty lanes and explicit partial coverage.
+- Both tables share validated ordered columns, hide empty optional fields, and support custom metadata via `field:<label-prefix>`; board preferences saved in HA options, card options in dashboard YAML/editor.
+- Private repository counters include open/closed issues, open/merged PRs and watchers when available; administrator-only global counts report per-metric coverage. Unknown metrics remain unknown, not zero.
+- My PRs includes authorized private PRs authored by the PAT user, including collaborator repositories; independent identity validation, bounded pagination and deduplication.
+- Short-lived isolated private/admin board caches, discarded on credential changes, no persistence, explicit refresh and API error/limit warnings. No Projects API or Classic PAT.
+
 ## 2.27.4-dev.8.2 - 2026-12-16
 
 - Remove GitHub Projects support and obsolete Classic PAT from integration configuration on setup. Issues Board and dashboard grouping use configurable label prefix (default status); priority uses priority labels. No changes to GitHub project data.

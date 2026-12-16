@@ -135,6 +135,7 @@ export class GitHubPanel extends HTMLElement {
     this._hass = hass;
     if (identityChanged) {
       this._boardPrefix = undefined;
+      this._boardColumns = undefined;
       this._boardPrefixError = false;
       this._clearIssueBoard();
       if (!first && this._tab === "issuesboard") this._loadIssueBoard();

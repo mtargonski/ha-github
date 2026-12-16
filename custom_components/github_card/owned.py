@@ -56,6 +56,7 @@ query($endCursor: String) {
         stargazerCount forkCount
         watchers { totalCount }
         issues(states: OPEN) { totalCount }
+        closedIssues: issues(states: CLOSED) { totalCount }
         pullRequests(states: OPEN) { totalCount }
         merged: pullRequests(states: MERGED) { totalCount }
         discussions { totalCount }
@@ -164,6 +165,7 @@ def repository(node: dict[str, Any]) -> dict[str, Any]:
         "forks_count": int(node.get("forkCount") or 0),
         "subscribers_count": _total(node, "watchers"),
         "issues_count": _total(node, "issues"),
+        "closed_issues_count": _total(node, "closedIssues") if isinstance(node.get("closedIssues"), dict) else None,
         "pulls_count": _total(node, "pullRequests"),
         "merged_pulls_count": _total(node, "merged"),
         "discussions_count": _total(node, "discussions"),

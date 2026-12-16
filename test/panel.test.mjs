@@ -1032,3 +1032,31 @@ test("Issues Board saves a normalized grouping prefix in HA options", async () =
   assert.equal(p._settings.issue_board_prefix,"stage");
   assert.equal(p._boardPrefixError,false);
 });
+
+
+test("Issues Board reads closed and empty repositories and saves table columns", async () => {
+  const p=panel(); p._hass.language="pl";p._hass.user={is_admin:true,id:"admin"};p._tab="issuesboard";
+  const host={innerHTML:"",querySelector:()=>null,querySelectorAll:()=>[]};
+  p.shadowRoot.getElementById=id=>id==="issuesboard"?host:null;
+  let request;
+  p._hass.callWS=async msg=>{
+    request=msg;
+    if(msg.type==="github_card/update_settings")return {ok:true,settings:{issue_board_columns:msg.issue_board_columns}};
+    return {total:1,repositories:["owner/empty","owner/private"],label_catalog:{"owner/empty":[{name:"status:ready"}]},
+      issues:[{repo:"owner/private",number:3,state:"CLOSED",title:"Completed",labels:[{name:"status:done"},{name:"iteration:2"}]}]};
+  };
+  await p._loadIssueBoard();
+  assert.equal(request.board_state,"ALL");
+  assert.match(host.innerHTML,/Zamknięte/);
+  assert.match(host.innerHTML,/owner\/empty/);
+  assert.match(host.innerHTML,/ready <span>0/);
+  p._issueBoardMode="table";
+  await p._saveBoardColumns("status,issue,field:iteration,field:missing");
+  assert.equal(request.issue_board_columns,"status,issue,field:iteration,field:missing");
+  assert.match(host.innerHTML,/<th>Grupa<\/th><th>Zgłoszenie<\/th><th>iteration<\/th>/);
+  p._issueBoardState="CLOSED";p._issueBoardRepo="owner/private";
+  await p._loadIssueBoard(true);
+  assert.equal(request.board_state,"CLOSED");
+  assert.equal(request.repository,"owner/private");
+  assert.equal(request.refresh,true);
+});

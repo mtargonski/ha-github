@@ -28,6 +28,7 @@ ACCOUNT_CACHES = (
     "archived",
     "viewer_login",
     "private_admin_snapshot",
+    "admin_issue_board",
 )
 TOKEN_SEEN = "token_seen"  # a digest of the token the caches were filled with, never the token itself
 
@@ -41,6 +42,8 @@ def access_token(hass: HomeAssistant, entry: ConfigEntry | None) -> str | None:
         if data.get(TOKEN_SEEN) not in (None, digest):
             forget_account(hass)
         data[TOKEN_SEEN] = digest
+    elif hass.data.get(DOMAIN, {}).get(TOKEN_SEEN):
+        forget_account(hass)
     return token
 
 

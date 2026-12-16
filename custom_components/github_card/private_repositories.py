@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import hashlib
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -14,7 +15,7 @@ import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .items import GRAPHQL_URL, Items, Mine, build_query, parse
+from .items import GRAPHQL_URL, Items, Mine, _FIELDS, _mine_item, build_query, parse
 from .account import access_token
 from .const import DOMAIN
 from .repositories import github_entry
@@ -127,11 +128,30 @@ def merge_owned(public: Owned, private: PrivateOwned) -> dict[str, Any]:
     if not private.error:
         combined = {row["name"].casefold(): row for row in public.repositories}
         for row in private.repositories:
-            combined.setdefault(row["name"].casefold(), row)
+            key = row["name"].casefold()
+            if key not in combined:
+                combined[key] = row
+            else:
+                existing = combined[key]
+                stats = {**row.get("stats", {}), **{k: v for k, v in existing.get("stats", {}).items() if v is not None}}
+                combined[key] = {**existing, "stats": stats}
         result["repositories"] = sorted(combined.values(), key=lambda row: row["name"].casefold())
         result["login"] = public.login or private.login
         result["error"] = None
         result["fetched_at"] = time.time()
+    result["global_counts"] = global_counts(result["repositories"], bool(result.get("pat_error") or result.get("oauth_error")))
+    return result
+
+
+def global_counts(repositories, partial=False):
+    """Administrator-only totals; distinguish unknown values from zero."""
+    rows = [row for row in repositories if not row.get("archived")]
+    result = {}
+    for key in ("issues_count", "closed_issues_count", "pulls_count", "merged_pulls_count",
+                "stargazers_count", "forks_count", "subscribers_count", "discussions_count", "downloads_total"):
+        known = [row["stats"][key] for row in rows if type(row.get("stats", {}).get(key)) is int]
+        result[key] = {"value": sum(known) if known else None, "known": len(known), "repositories": len(rows),
+                       "complete": not partial and len(known) == len(rows)}
     return result
 
 
@@ -141,7 +161,7 @@ async def _private_batch(hass: HomeAssistant, token: str, repos: list[str]) -> I
         return Items(fetched_at=time.time())
     if not all(REPO_NAME.fullmatch(repo) for repo in repos):
         return Items(error="invalid")
-    query = build_query(repos).replace("nameWithOwner ", "nameWithOwner isPrivate ")
+    query = build_query(repos).replace("nameWithOwner ", "nameWithOwner isPrivate watchers { totalCount } closedIssues: issues(states: CLOSED) { totalCount } mergedPulls: pullRequests(states: MERGED) { totalCount } ")
     try:
         session = async_get_clientsession(hass)
         async with session.post(
@@ -156,7 +176,7 @@ async def _private_batch(hass: HomeAssistant, token: str, repos: list[str]) -> I
             body = await response.json()
         if pat_token(hass) != token:
             return Items(error="account_changed")
-        if not isinstance(body, dict) or body.get("errors"):
+        if not isinstance(body, dict) or not isinstance(body.get("data"), dict):
             return Items(error="pat_permissions_or_query")
         data = body.get("data") or {}
         # Only the requested aliases and confirmed private repository names can be returned.
@@ -168,8 +188,16 @@ async def _private_batch(hass: HomeAssistant, token: str, repos: list[str]) -> I
             and isinstance(node, dict)
             and node.get("isPrivate") is True
             and str(node.get("nameWithOwner", "")).casefold() in allowed
+            and all(isinstance(node.get(field), dict) and type(node[field].get("totalCount")) is int
+                    and isinstance(node[field].get("nodes"), list) for field in ("issues", "pullRequests"))
         }
         issues, pulls, totals = parse(private)
+        for node in private.values():
+            counts = totals[node["nameWithOwner"]]
+            for field, key in (("watchers", "watchers"), ("closedIssues", "closed_issues"), ("mergedPulls", "merged_pulls")):
+                value = (node.get(field) or {}).get("totalCount")
+                if type(value) is int and value >= 0:
+                    counts[key] = value
         if len(totals) != len(allowed):
             return Items(issues, pulls, totals, time.time(), error="pat_partial_access")
         return Items(issues, pulls, totals, time.time())
@@ -208,12 +236,15 @@ async def _fetch_private_snapshot(hass: HomeAssistant, token: str) -> PrivateOwn
         combined.totals.update(result.totals)
         if result.error:
             combined.error = result.error
-            if result.error in ("http_401", "http_403"):
+            if result.error in ("http_401", "http_403", "http_429"):
                 return PrivateOwned(error=result.error)
     totals = {name.casefold(): counts for name, counts in combined.totals.items()}
     for row in owned.repositories:
         if counts := totals.get(row["name"].casefold()):
             row["stats"].update(issues_count=counts["issues"], pulls_count=counts["pulls"])
+            for key, field in (("watchers", "subscribers_count"), ("closed_issues", "closed_issues_count"), ("merged_pulls", "merged_pulls_count")):
+                if key in counts:
+                    row["stats"][field] = counts[key]
     owned.items = combined
     return owned
 
@@ -240,6 +271,67 @@ async def async_private_snapshot(hass: HomeAssistant, token: str, refresh: bool 
     if not answer.error and answer.items is not None and not answer.items.error:
         cache[PRIVATE_CACHE] = (key, time.monotonic(), copy.deepcopy(answer))
     return answer
+
+
+PRIVATE_MINE_PAGES = 5
+
+
+async def async_private_mine(hass: HomeAssistant, token: str) -> PrivateOwned:
+    """Search the PAT user's own private PRs, including permitted collaborator repositories."""
+    oauth = access_token(hass, github_entry(hass))
+    session = async_get_clientsession(hass)
+    try:
+        login = await validate_pat(session, token)
+        rows, repositories, cursor, seen = [], {}, None, set()
+        limited = False
+        for _ in range(PRIVATE_MINE_PAGES):
+            after = f", after: {json.dumps(cursor)}" if cursor else ""
+            query = (
+                "query { viewer { login } "
+                'search(query: "is:pr is:open author:@me archived:false", type: ISSUE, first: 100'
+                + after + ") { issueCount pageInfo { hasNextPage endCursor } nodes { "
+                + f"... on PullRequest {{ {_FIELDS} isDraft reviewDecision repository {{ nameWithOwner isPrivate isArchived }} }} }} }} }}"
+            )
+            async with session.post(
+                GRAPHQL_URL, json={"query": query}, headers=_headers(token),
+                timeout=aiohttp.ClientTimeout(total=25), allow_redirects=False,
+            ) as response:
+                if response.status != 200:
+                    return PrivateOwned(error=f"http_{response.status}")
+                body = await response.json()
+            if pat_token(hass) != token or access_token(hass, github_entry(hass)) != oauth:
+                return PrivateOwned(error="account_changed")
+            data = body.get("data") or {}
+            viewer = (data.get("viewer") or {}).get("login")
+            search = data.get("search")
+            if not isinstance(viewer, str) or viewer.casefold() != login.casefold() or not isinstance(search, dict):
+                return PrivateOwned(error="pat_permissions_or_query")
+            limited |= bool(body.get("errors"))
+            for node in search.get("nodes") or []:
+                if not isinstance(node, dict):
+                    continue
+                repo = node.get("repository") or {}
+                name = repo.get("nameWithOwner")
+                if (repo.get("isPrivate") is not True or repo.get("isArchived") or not isinstance(name, str)
+                        or not REPO_NAME.fullmatch(name) or type(node.get("number")) is not int or node["number"] < 1
+                        or ((node.get("author") or {}).get("login") or "").casefold() != login.casefold()):
+                    continue
+                rows.append(_mine_item(node))
+                repositories[name.casefold()] = {"name": name, "private": True}
+            info = search.get("pageInfo") or {}
+            if not info.get("hasNextPage"):
+                break
+            cursor = info.get("endCursor")
+            if not isinstance(cursor, str) or not cursor or cursor in seen:
+                limited = True
+                break
+            seen.add(cursor)
+        else:
+            limited = True
+        items = Items(pulls=_merge_items([], rows), fetched_at=time.time(), error="pat_search_limit" if limited else None)
+        return PrivateOwned(list(repositories.values()), login, items=items)
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError, AttributeError):
+        return PrivateOwned(error="cannot_read_private_items")
 
 
 def merge_mine(public: Mine, private: PrivateOwned) -> dict[str, Any]:
@@ -294,17 +386,29 @@ def merge_todo(public: Items, private: PrivateOwned) -> dict[str, Any]:
     result["error"] = None
     result["pending"] = False
     result["fetched_at"] = time.time()
-    # Do not claim exact account totals for a capped/overlapping list.
-    # The My issues tab uses the displayed list length.
-    result["totals"] = {
-        owner or private.login or "account": {
-            kind: max(
-                len(result[kind]),
-                sum(counts.get(kind, 0) for counts in public.totals.values()),
-            )
-            for kind in ("issues", "pulls")
-        }
-    }
+    # Counts from distinct private repositories can be added to known public-only rows.
+    # A capped OAuth search may overlap unseen private rows: never report an inflated exact total.
+    totals_limited = bool(public.error or private.items.error)
+    totals = {}
+    for kind in ("issues", "pulls"):
+        public_rows = getattr(public, kind)
+        private_rows = issues if kind == "issues" else pulls
+        public_count = max(len(public_rows), sum(counts.get(kind, 0) for counts in public.totals.values()))
+        covered = {name.casefold(): counts for name, counts in private.items.totals.items() if name.casefold() in eligible}
+        known_private = 0
+        for repo, counts in covered.items():
+            visible = sum(row["repo"].casefold() == repo for row in private_rows)
+            if kind == "issues":
+                known_private += max(visible, counts.get("issues", 0))
+            else:
+                all_pulls = sum(row["repo"].casefold() == repo for row in private.items.pulls)
+                totals_limited |= counts.get("pulls", 0) > all_pulls
+                known_private += visible
+        outside = sum(row["repo"].casefold() not in covered for row in public_rows)
+        totals[kind] = max(public_count, len(result[kind]), outside + known_private)
+        totals_limited |= public_count > len(public_rows)
+    result["totals"] = {owner or private.login or "account": totals}
+    result["totals_limited"] = totals_limited
     result["pat_truncated"] = sum(
         max(0, counts["issues"] - sum(row["repo"] == name for row in private.items.issues))
         for name, counts in private.items.totals.items()

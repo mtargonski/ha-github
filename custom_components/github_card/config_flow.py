@@ -8,6 +8,7 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
+from .account import forget_account
 from .const import DEFAULTS, DOMAIN
 from .pat_auth import PAT_KEY, validate_pat
 
@@ -39,6 +40,8 @@ class GitHubCardConfigFlow(ConfigFlow, domain=DOMAIN):
                 except ValueError as err:
                     errors["base"] = str(err)
             if not errors:
+                if data.get(PAT_KEY) != entry.data.get(PAT_KEY):
+                    forget_account(self.hass)
                 return self.async_update_and_abort(entry, data=data)
         return self.async_show_form(
             step_id="reconfigure",

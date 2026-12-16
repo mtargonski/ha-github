@@ -64,6 +64,7 @@ async def test_config_flow_single_entry(hass):
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["options"] == {
         "issue_board_prefix": "status",
+        "issue_board_columns": "issue,status,priority,area,state,updated,labels",
         "filter": "",
         "suggest_starred": True,
         "ignore_archived": False,

@@ -71,6 +71,7 @@ def test_repository_counters_and_latest_activity():
     )
     assert repo["private"] is True and repo["archived"] is False
     assert repo["stats"] == {
+        "closed_issues_count": None,
         "stargazers_count": 12,
         "forks_count": 3,
         "subscribers_count": 4,

@@ -1,3 +1,4 @@
+import "../shared/issue-table.js";
 // Entry point: the modules in their original order. scripts/build-frontend.mjs (scripts/bundle.mjs) concatenates them
 // in this order into the single classic script the integration serves.
 import "./card-picker.js";
