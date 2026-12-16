@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.8.1 - 2026-12-16
+
+### Fork preview
+- Personal project catalog and project selection within the configured owner, with existing independent credentials, pagination and read-only access. Iteration and package filters when available. Selection and filters remain in memory; the dashboard default is unchanged. Closed issues, drafts and PRs remain outside scope. Preview pending CI and live validation.
+
 ## 2.27.4-dev.7 - 2026-12-16
 
 ### Fork preview

@@ -19,6 +19,18 @@ PROJECT_OWNER = "projects_owner"
 MAX_PAGES = 20
 VALIDATE_QUERY = """query($owner: String!, $number: Int!) { user(login: $owner) { projectV2(number: $number) { title } } }"""
 
+CATALOG_QUERY = """
+query($owner: String!, $after: String) {
+  user(login: $owner) {
+    projectsV2(first: 50, after: $after) {
+      nodes { number title closed }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}
+"""
+
+
 QUERY = """
 query($owner: String!, $number: Int!, $after: String) {
   user(login: $owner) {
@@ -97,6 +109,72 @@ async def _page(
         return project
     except (aiohttp.ClientError, asyncio.TimeoutError, TypeError, AttributeError):
         raise ValueError("cannot_connect") from None
+
+
+async def _catalog_page(session: aiohttp.ClientSession, token: str, owner: str, after: str | None) -> dict:
+    """Read project metadata only; never request item content in the catalog."""
+    async with session.post(
+        GRAPHQL_URL,
+        json={"query": CATALOG_QUERY, "variables": {"owner": owner, "after": after}},
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        timeout=aiohttp.ClientTimeout(total=25),
+        allow_redirects=False,
+    ) as response:
+        if response.status != 200:
+            raise ValueError("project_access")
+        scopes = {scope.strip() for scope in response.headers.get("X-OAuth-Scopes", "").split(",")}
+        if not scopes.intersection({"read:project", "project"}):
+            raise ValueError("project_scope")
+        body = await response.json()
+    if not isinstance(body, dict) or body.get("errors"):
+        raise ValueError("project_access")
+    projects = ((body.get("data") or {}).get("user") or {}).get("projectsV2")
+    if not isinstance(projects, dict) or not isinstance(projects.get("nodes"), list):
+        raise ValueError("project_access")
+    return projects
+
+
+async def async_project_catalog(hass: HomeAssistant) -> dict[str, Any]:
+    """List accessible personal projects of the configured owner, with no persistent cache."""
+    credentials = project_credentials(hass)
+    token = pat_token(hass)
+    if not credentials:
+        return {"configured": False, "projects": []}
+    if not token:
+        return {"configured": True, "projects": [], "error": "no_pat"}
+    classic, owner, default_number = credentials
+
+    def failure(error: str) -> dict:
+        return {"configured": True, "projects": [], "error": error}
+
+    try:
+        session = async_get_clientsession(hass)
+        after = None
+        seen_cursors = set()
+        projects = {}
+        for _ in range(MAX_PAGES):
+            page = await _catalog_page(session, classic, owner, after)
+            if project_credentials(hass) != credentials or pat_token(hass) != token:
+                return failure("account_changed")
+            for node in page["nodes"]:
+                if not isinstance(node, dict):
+                    continue
+                number, title = node.get("number"), node.get("title")
+                if type(number) is int and 0 < number <= 2147483647 and isinstance(title, str) and title:
+                    projects[number] = {"number": number, "title": title[:200], "closed": node.get("closed") is True}
+            info = page.get("pageInfo") or {}
+            if not info.get("hasNextPage"):
+                return {"configured": True, "owner": owner, "default_number": default_number,
+                        "projects": [projects[number] for number in sorted(projects)]}
+            cursor = info.get("endCursor")
+            if not isinstance(cursor, str) or not cursor or cursor in seen_cursors:
+                return failure("project_limit")
+            seen_cursors.add(cursor)
+            after = cursor
+        return failure("project_limit")
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError, AttributeError) as err:
+        code = str(err)
+        return failure(code if code in {"project_access", "project_scope"} else "cannot_connect")
 
 
 async def validate_project(session: aiohttp.ClientSession, token: str, owner: str, number: int) -> None:
@@ -228,7 +306,7 @@ async def _board_issues(session: aiohttp.ClientSession, token: str, ids: list[st
     return [node for node in nodes if isinstance(node, dict)]
 
 
-async def async_project_board(hass: HomeAssistant) -> dict[str, Any]:
+async def async_project_board(hass: HomeAssistant, project_number: int | None = None) -> dict[str, Any]:
     """Read only the selected project's authorized open issues; enforce repository permissions separately."""
     credentials = project_credentials(hass)
     token = pat_token(hass)
@@ -237,6 +315,10 @@ async def async_project_board(hass: HomeAssistant) -> dict[str, Any]:
     if not token:
         return {"configured": True, "issues": [], "error": "no_pat"}
     classic, owner, number = credentials
+    if project_number is not None:
+        if type(project_number) is not int or not 0 < project_number <= 2147483647:
+            return {"configured": True, "issues": [], "error": "project_access"}
+        number = project_number
 
     def unchanged() -> bool:
         return project_credentials(hass) == credentials and pat_token(hass) == token

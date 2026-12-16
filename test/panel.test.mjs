@@ -993,6 +993,7 @@ test("projects tab renders ordered board lanes, excludes closed issues and suppo
   const host = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
   p.shadowRoot.getElementById = (id) => id === "projects" ? host : null;
   p._hass.callWS = async (msg) => {
+    if (msg.type === "github_card/project_catalog") return { configured: true, default_number: 1, projects: [{ number: 1, title: "Test" }] };
     assert.equal(msg.type, "github_card/project_board");
     return { configured: true, title: "Test", owner: "owner", number: 1, status_order: ["Backlog", "Ready", "Done"],
       issues: [{ repo: "owner/private", number: 1, title: "<Open>", state: "OPEN", project: { status: "Backlog" }, labels: [{ name: "area:ha" }] },
@@ -1047,4 +1048,66 @@ test("projects request failure and unconfigured state render no private content"
   p._hass.callWS = async () => ({ configured: false, issues: [] });
   await p._loadProjectBoard();
   assert.match(host.innerHTML, /Skonfiguruj token Projects/);
+});
+
+
+test("projects catalog switches boards, resets filters and keeps selection in memory", async () => {
+  const p = panel();
+  p._hass.language = "pl";
+  p._hass.user = { is_admin: true, id: "admin" };
+  p._tab = "projects";
+  const host = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+  p.shadowRoot.getElementById = (id) => id === "projects" ? host : null;
+  const calls = [];
+  p._hass.callWS = async (msg) => {
+    calls.push(msg);
+    if (msg.type === "github_card/project_catalog") return { configured: true, default_number: 1, projects: [
+      { number: 1, title: "First" }, { number: 2, title: "<Second>", closed: true },
+    ] };
+    const number = msg.project_number || 1;
+    return { configured: true, owner: "owner", number, title: number === 1 ? "First" : "Second",
+      issues: [{ repo: "owner/private", number, title: "Issue " + number, state: "OPEN", project: { iteration: "Sprint A", package: "Release A" } }] };
+  };
+  await p._loadProjectBoard();
+  assert.match(host.innerHTML, /data-pb-project/);
+  assert.match(host.innerHTML, /&lt;Second&gt;/);
+  assert.match(host.innerHTML, /data-pb-filter="iteration"/);
+  assert.match(host.innerHTML, /data-pb-filter="package"/);
+  p._projectBoardFilters = { search: "previous" };
+  await p._selectProject(2);
+  assert.equal(p._projectBoard.number, 2);
+  assert.equal(p._projectBoardFilters.search, undefined);
+  assert.match(host.innerHTML, /issues\/2/);
+  assert.doesNotMatch(host.innerHTML, /issues\/1/);
+  assert.equal(calls.filter((msg) => msg.type === "github_card/project_catalog").length, 1);
+  assert.equal(calls.at(-1).project_number, 2);
+  await p._selectProject(999);
+  assert.equal(p._projectBoard.number, 2);
+  p._clearProjectBoard();
+  assert.equal(p._projectCatalog, null);
+  assert.equal(p._projectBoardNumber, null);
+  assert.doesNotMatch(host.innerHTML, /&lt;Second&gt;|owner\/private/);
+});
+
+test("project catalog failure preserves the authorized default board and discards late results", async () => {
+  const p = panel();
+  p._hass.user = { is_admin: true };
+  p._tab = "projects";
+  const host = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+  p.shadowRoot.getElementById = (id) => id === "projects" ? host : null;
+  const board = { configured: true, number: 1, title: "Default", issues: [{ repo: "owner/private", number: 1, title: "Issue", state: "OPEN" }] };
+  p._hass.callWS = async (msg) => msg.type === "github_card/project_board" ? board : { error: "project_access", projects: [] };
+  await p._loadProjectBoard();
+  assert.match(host.innerHTML, /issues\/1/);
+  p._projectCatalog = null;
+  let resolve;
+  p._hass.callWS = (msg) => msg.type === "github_card/project_board" ? Promise.resolve(board) : new Promise((done) => { resolve = done; });
+  const pending = p._loadProjectBoard();
+  await Promise.resolve();
+  p._tab = "owned";
+  p._clearProjectBoard();
+  resolve({ projects: [{ number: 1, title: "Private project" }] });
+  await pending;
+  assert.equal(p._projectCatalog, null);
+  assert.doesNotMatch(host.innerHTML, /Private project/);
 });
