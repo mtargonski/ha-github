@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.4 - 2026-12-16
+
+### Fork preview
+- Personal Projects v2 read-only preview: independent classic PAT with read:project, status/priority matching on existing authorized issues, optional grouping, diagnostics for redacted project items. Blank credential fields preserve existing tokens; explicit removal switches are provided.
+
 ## 2.27.4-dev.3 - 2026-12-16
 
 ### Fork preview
