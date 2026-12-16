@@ -114,6 +114,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         _ws_owned,
         _ws_subscribe_owned,
         _ws_owned_todo,
+        _ws_dashboard_issues,
         _ws_repo_items,
         _ws_branches,
         _ws_delete_branches,
@@ -292,6 +293,62 @@ async def _ws_owned_todo(hass: HomeAssistant, connection: websocket_api.ActiveCo
         connection.send_result(msg["id"], merge_todo(public, private))
     else:
         connection.send_result(msg["id"], public.as_dict())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/dashboard_issues",
+        vol.Optional("repository", default=""): vol.All(str, vol.Length(max=200)),
+        vol.Optional("refresh", default=False): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_dashboard_issues(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Return only open issues for an administrator's dashboard, never a credential."""
+    repo = msg["repository"].strip()
+    token = pat_token(hass)
+    if repo:
+        # PAT results never enter the existing OAuth cache. Public repositories still work through OAuth.
+        private = await async_private_items(hass, repo) if token else None
+        if private is not None and not private.error:
+            answer = private
+        else:
+            answer = await async_repo_items(hass, repo, refresh=msg["refresh"])
+            if answer.error and private is not None and private.error != "not_found":
+                answer = private
+        if token != pat_token(hass):
+            connection.send_result(msg["id"], {"issues": [], "error": "account_changed"})
+            return
+        issues = answer.issues
+        total = sum(count.get("issues", 0) for count in answer.totals.values())
+        result = {
+            "issues": issues,
+            "total": max(total, len(issues)),
+            "error": answer.error,
+            "fetched_at": answer.fetched_at,
+        }
+    else:
+        public = await async_owned_todo(hass, refresh=msg["refresh"])
+        if token:
+            private = await async_private_snapshot(hass, token)
+            merged = merge_todo(public, private)
+        else:
+            merged = public.as_dict()
+        if token != pat_token(hass):
+            connection.send_result(msg["id"], {"issues": [], "error": "account_changed"})
+            return
+        issues = merged.get("issues", [])
+        result = {
+            "issues": issues,
+            "total": max(len(issues), sum(count.get("issues", 0) for count in merged.get("totals", {}).values())),
+            "error": merged.get("error"),
+            "warning": merged.get("pat_error") or merged.get("oauth_error"),
+            "truncated": merged.get("pat_truncated", 0),
+            "fetched_at": merged.get("fetched_at"),
+        }
+    # The card only needs these fields. In particular no PR data or configuration entry is sent.
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe_owned"})
