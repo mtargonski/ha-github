@@ -1,7 +1,8 @@
-"""Server-side PAT validation primitives; not wired into the runtime yet."""
+"""Validate server-side personal access tokens."""
 from __future__ import annotations
 
 import asyncio
+
 import aiohttp
 
 PAT_KEY = "personal_access_token"
@@ -22,7 +23,10 @@ async def validate_pat(session: aiohttp.ClientSession, token: str) -> str:
                 raise ValueError("invalid_token")
             if response.status != 200:
                 raise ValueError("cannot_connect")
-            payload = await response.json()
+            try:
+                payload = await response.json()
+            except ValueError:
+                raise ValueError("cannot_connect") from None
             login = payload.get("login") if isinstance(payload, dict) else None
             if not isinstance(login, str) or not login:
                 raise ValueError("cannot_connect")
