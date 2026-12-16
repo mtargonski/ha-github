@@ -1,4 +1,6 @@
-# ha-github
+# ha-github — mtargonski development fork
+
+> **Development fork maintained by [mtargonski](https://github.com/mtargonski).** Original project: [juju35/ha-github](https://github.com/juju35/ha-github), by Julien (juju35). This fork is intended for local development and testing; proposed changes will be submitted upstream after validation. Original documentation and credits are retained below.
 
 <!-- ha-marketplace:exclude-start -->
 [![Marketplace](https://img.shields.io/badge/Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
@@ -16,7 +18,7 @@ Home Assistant integration for your GitHub repositories: an **admin sidebar pane
 
 It works on top of the core [GitHub integration](https://www.home-assistant.io/integrations/github/): no token of its own, entities **discovered automatically**, whatever the language of your installation.
 
-[![Open your Home Assistant instance and open a repository inside the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=juju35&repository=ha-github&category=integration)
+[![Open your Home Assistant instance and open a repository inside the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=mtargonski&repository=ha-github&category=integration)
 
 | GitHub panel | GitHub Card |
 |---|---|
