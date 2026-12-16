@@ -7,7 +7,7 @@
       },
       "reconfigure": {
         "title": "Uwierzytelnianie GitHub",
-        "description": "Wprowadź nowy token PAT. Puste pole usuwa zapisany token i przywraca OAuth. Obsługa PAT jest w trakcie rozwoju.",
+        "description": "Wprowadź nowy token PAT. Puste pole usuwa zapisany token i przywraca OAuth. Prywatne repozytoria znajdziesz w widoku Moje repozytoria. Rozwiń repozytorium, aby zobaczyć otwarte zgłoszenia i pull requesty.",
         "data": {
           "personal_access_token": "Token dostępu osobistego"
         }
