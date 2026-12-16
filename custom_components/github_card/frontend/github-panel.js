@@ -27,7 +27,7 @@
  *   notifications, and the title bar hidden (the tabs and the menu button stay).
  */
 
-const GITHUB_PANEL_VERSION = "2.27.4-dev.2";
+const GITHUB_PANEL_VERSION = "2.27.4-dev.3";
 // No Activity tab since 2.3.0: the Repositories tab shows the same; /github-config/activity opens Repositories.
 // Your own first (repositories, issues, pull requests), then the followed repositories of other accounts and theirs
 const GITHUB_PANEL_TABS = ["owned", "myissues", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
@@ -3183,7 +3183,7 @@ class GitHubPanelOwned {
       for (const row of rows) {
         if (row.pat_only) this._repoItems.delete(row.name);
       }
-      this._owned = { repositories: rows.filter((row) => !row.pat_only), error: this._errorText(err) };
+      this._owned = { repositories: rows.some((row) => row.pat_only) ? rows.filter((row) => !row.pat_only) : rows, error: this._errorText(err) };
     }
     this._ownedBusy = false;
     this._renderOwned();
