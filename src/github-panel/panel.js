@@ -252,8 +252,8 @@ export class GitHubPanel extends HTMLElement {
             this._renderOwned();
             this._renderMyIssues();
             this._updateTabBadges();
-            this._loadOwned();
             this._loadOwnedTodo();
+            this._loadOwned();
           }
         },
         { type: "config_entries/subscribe" },
