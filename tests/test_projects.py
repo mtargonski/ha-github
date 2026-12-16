@@ -10,7 +10,7 @@ from custom_components.github_card.const import DOMAIN
 from custom_components.github_card.items import GRAPHQL_URL, Items
 from custom_components.github_card.pat_auth import PAT_KEY
 from custom_components.github_card.projects import (
-    PROJECT_NUMBER, PROJECT_OWNER, PROJECT_TOKEN, enrich_issues, match_items, validate_project,
+    PROJECT_NUMBER, PROJECT_OWNER, PROJECT_TOKEN, enrich_issues, match_items, project_order, validate_project,
 )
 
 from .test_init import _setup, _ws
@@ -122,3 +122,25 @@ async def test_project_dashboard_endpoint(hass, entry, hass_ws_client, hass_read
         denied = await client.receive_json()
         assert not denied["success"]
         fetch.assert_awaited_once()
+
+
+def test_project_order_and_optional_fields():
+    project = {"fields": {"nodes": [
+        {"name": "Status", "options": [{"name": "Backlog"}, {"name": "Analysis"}, {"name": "Ready"}]},
+        {"name": "Priority", "options": [{"name": "P0"}, {"name": "P1"}]},
+        {"name": "Other", "options": [{"name": "Ignored"}]},
+    ]}}
+    assert project_order(project) == {"status_order": ["Backlog", "Analysis", "Ready"], "priority_order": ["P0", "P1"]}
+    node = {**NODE, "iteration": {"title": "Sprint 1"}, "target_date": {"date": "2027-01-05"}, "package": {"text": "Release A"}}
+    rows, matched, redacted = match_items([ISSUE], [node])
+    assert matched == 1 and redacted == 0
+    assert rows[0]["project"] == {"status": "In Progress", "priority": "High", "iteration": "Sprint 1", "target_date": "2027-01-05", "package": "Release A"}
+
+
+async def test_project_enrichment_returns_order(hass, entry):
+    project = {"fields": {"nodes": [{"name": "Status", "options": [{"name": "Backlog"}, {"name": "In Progress"}]}]},
+               "items": {"nodes": [NODE], "pageInfo": {}}}
+    with patch("custom_components.github_card.projects._page", AsyncMock(return_value=project)):
+        rows, diagnostic = await enrich_issues(hass, [ISSUE])
+        assert rows[0]["project"]["status"] == "In Progress"
+        assert diagnostic["status_order"] == ["Backlog", "In Progress"]
