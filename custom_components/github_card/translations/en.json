@@ -4,10 +4,22 @@
       "user": {
         "title": "GitHub Card",
         "description": "Adds the GitHub panel to the sidebar (administrators only), to follow your repositories in the GitHub integration, and the GitHub cards to your dashboards."
+      },
+      "reconfigure": {
+        "title": "GitHub authentication",
+        "description": "Enter a new PAT. Leaving the field empty removes the saved token and restores OAuth. PAT support is under development.",
+        "data": {
+          "personal_access_token": "Personal access token"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "GitHub Card is already set up."
+      "single_instance_allowed": "GitHub Card is already set up.",
+      "reconfigure_successful": "Configuration saved."
+    },
+    "error": {
+      "invalid_token": "Invalid token or access denied.",
+      "cannot_connect": "Cannot connect to GitHub."
     }
   },
   "services": {
