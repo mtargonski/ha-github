@@ -1,0 +1,147 @@
+"""Test the isolated, administrator-only PAT read path."""
+
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from homeassistant.config_entries import SOURCE_RECONFIGURE
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.github_card.const import DOMAIN
+from custom_components.github_card.items import GRAPHQL_URL
+from custom_components.github_card.owned import Owned
+from custom_components.github_card.pat_auth import PAT_KEY
+from custom_components.github_card.private_repositories import (
+    PrivateOwned,
+    async_private_items,
+    async_private_owned,
+    merge_owned,
+    private_repository,
+)
+
+from .test_init import _setup, _ws
+
+SECRET = "test_pat_not_a_real_secret"
+PRIVATE = {"full_name": "owner/private", "private": True, "open_issues_count": 8, "fork": False}
+ROW = private_repository(PRIVATE)
+NODE = {
+    "nameWithOwner": "owner/private",
+    "isPrivate": True,
+    "issues": {"totalCount": 1, "nodes": [{"number": 7, "title": "Private issue"}]},
+    "pullRequests": {"totalCount": 0, "nodes": []},
+}
+
+
+@pytest.fixture
+def entry(hass):
+    config = MockConfigEntry(domain=DOMAIN, title="GitHub Card", data={PAT_KEY: SECRET}, options={})
+    config.add_to_hass(hass)
+    return config
+
+
+def test_merge_preserves_public_and_deduplicates():
+    public = Owned([{"name": "owner/public"}, {"name": "Owner/Private"}], "owner")
+    result = merge_owned(public, PrivateOwned([ROW, {"name": "owner/another", "pat_only": True}], "OWNER"))
+    assert [row["name"] for row in result["repositories"]] == ["owner/another", "Owner/Private", "owner/public"]
+    assert public.repositories == [{"name": "owner/public"}, {"name": "Owner/Private"}]
+    assert not result["repositories"][1].get("pat_only")
+    assert result["error"] is None
+
+
+def test_pat_error_does_not_hide_oauth():
+    public = Owned([{"name": "owner/public"}], "owner")
+    result = merge_owned(public, PrivateOwned(error="http_401"))
+    assert result["repositories"] == public.repositories
+    assert result["pat_error"] == "http_401"
+    assert result["error"] is None
+    assert merge_owned(public, PrivateOwned([ROW], "other"))["pat_error"] == "account_mismatch"
+    assert private_repository({**PRIVATE, "private": False}) is None
+    assert "issues_count" not in ROW["stats"]
+
+
+async def test_private_owned_reads_only_private_and_checks_token(hass, entry):
+    rows = [PRIVATE, {"full_name": "owner/public", "private": False}]
+    with (
+        patch("custom_components.github_card.private_repositories.validate_pat", AsyncMock(return_value="owner")),
+        patch("custom_components.github_card.private_repositories._private_pages", AsyncMock(return_value=rows)),
+    ):
+        result = await async_private_owned(hass, SECRET)
+        assert result.repositories == [ROW]
+        hass.config_entries.async_update_entry(entry, data={})
+        assert (await async_private_owned(hass, SECRET)).error == "account_changed"
+
+
+async def test_private_items_not_cached(hass, entry, aioclient_mock):
+    aioclient_mock.post(GRAPHQL_URL, json={"data": {"r0": NODE}})
+    result = await async_private_items(hass, "owner/private")
+    assert result.error is None
+    assert result.issues[0]["title"] == "Private issue"
+    assert result.totals["owner/private"]["issues"] == 1
+    assert SECRET not in str(result.as_dict())
+    assert aioclient_mock.mock_calls[0][3]["Authorization"] == f"Bearer {SECRET}"
+    assert (await async_private_items(hass, "owner/private")).error is None
+    assert aioclient_mock.call_count == 2
+    assert "repo_items" not in hass.data.get(DOMAIN, {})
+    hass.config_entries.async_update_entry(entry, data={})
+    assert (await async_private_items(hass, "owner/private")).error == "no_pat"
+
+
+async def test_private_items_reject_public_and_permission_errors(hass, entry, aioclient_mock):
+    aioclient_mock.post(GRAPHQL_URL, json={"data": {"r0": {**NODE, "isPrivate": False}}})
+    assert (await async_private_items(hass, "owner/public")).error == "not_found"
+    assert (await async_private_items(hass, "../invalid/path")).error == "invalid"
+
+
+async def test_admin_only_pat_commands(hass, entry, hass_ws_client, hass_read_only_access_token):
+    await _setup(hass, entry)
+    with (
+        patch("custom_components.github_card.panel.async_owned", AsyncMock(return_value=Owned([{"name": "owner/public"}], "owner"))),
+        patch("custom_components.github_card.panel.async_private_owned", AsyncMock(return_value=PrivateOwned([ROW], "owner"))) as private,
+    ):
+        msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/owned"})
+        assert msg["success"]
+        assert {row["name"] for row in msg["result"]["repositories"]} == {"owner/public", "owner/private"}
+        assert SECRET not in str(msg)
+        private.assert_awaited_once()
+        client = await hass_ws_client(hass, hass_read_only_access_token)
+        for payload in (
+            {"type": f"{DOMAIN}/owned"},
+            {"type": f"{DOMAIN}/repo_items", "repo": "owner/private", "pat": True},
+        ):
+            await client.send_json_auto_id(payload)
+            response = await client.receive_json()
+            assert not response["success"]
+            assert response["error"]["code"] == "unauthorized"
+        private.assert_awaited_once()
+
+
+async def test_reconfigure_add_replace_remove(hass, entry):
+    """The password is never prefilled; empty removes it without changing options."""
+    await _setup(hass, entry)
+    with patch("custom_components.github_card.config_flow.validate_pat", AsyncMock(return_value="owner")):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+        )
+        assert result["type"] is FlowResultType.FORM
+        assert SECRET not in str(result)
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {PAT_KEY: "replacement"})
+        assert result["type"] is FlowResultType.ABORT
+        assert entry.data[PAT_KEY] == "replacement"
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+        )
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        assert result["type"] is FlowResultType.ABORT
+        assert PAT_KEY not in entry.data
+
+
+async def test_invalid_pat_keeps_previous_credential(hass, entry):
+    await _setup(hass, entry)
+    with patch("custom_components.github_card.config_flow.validate_pat", AsyncMock(side_effect=ValueError("invalid_token"))):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+        )
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {PAT_KEY: "invalid"})
+        assert result["type"] is FlowResultType.FORM
+        assert result["errors"]["base"] == "invalid_token"
+        assert entry.data[PAT_KEY] == SECRET
