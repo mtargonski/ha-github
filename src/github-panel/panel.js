@@ -252,7 +252,13 @@ export class GitHubPanel extends HTMLElement {
     this._ownedUnsub = this._hass.connection
       .subscribeMessage(
         (owned) => {
-          if (!owned || (owned.error && this._owned?.repositories?.length)) return;
+          if (!owned) return;
+          // A background OAuth snapshot never replaces the merged, on-demand private list.
+          if (owned.pat_enabled || this._owned?.pat_enabled) {
+            if (!this._ownedBusy && this._owned) this._loadOwned();
+            return;
+          }
+          if (owned.error && this._owned?.repositories?.length) return;
           this._owned = owned;
           this._renderOwned();
           // The background fetch refreshed To handle too: read it from the cache
