@@ -10,7 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.github_card.const import DOMAIN
 from custom_components.github_card.items import GRAPHQL_URL
 from custom_components.github_card.owned import Owned
-from custom_components.github_card.pat_auth import PAT_KEY
+from custom_components.github_card.pat_auth import PAT_KEY, validate_pat
 from custom_components.github_card.private_repositories import (
     PrivateOwned,
     async_private_items,
@@ -145,3 +145,23 @@ async def test_invalid_pat_keeps_previous_credential(hass, entry):
         assert result["type"] is FlowResultType.FORM
         assert result["errors"]["base"] == "invalid_token"
         assert entry.data[PAT_KEY] == SECRET
+
+
+async def test_validate_pat_uses_github_and_sanitizes_errors(hass, aioclient_mock):
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    session = async_get_clientsession(hass)
+    url = "https://api.github.com/user"
+    aioclient_mock.get(url, json={"login": "owner"})
+    assert await validate_pat(session, SECRET) == "owner"
+    assert aioclient_mock.mock_calls[0][3]["Authorization"] == f"Bearer {SECRET}"
+    with pytest.raises(ValueError, match="invalid_token"):
+        await validate_pat(session, "invalid token")
+
+
+async def test_validate_pat_rejected(hass, aioclient_mock):
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    aioclient_mock.get("https://api.github.com/user", status=401)
+    with pytest.raises(ValueError, match="invalid_token"):
+        await validate_pat(async_get_clientsession(hass), SECRET)
