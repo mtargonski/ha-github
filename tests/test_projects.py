@@ -10,7 +10,7 @@ from custom_components.github_card.const import DOMAIN
 from custom_components.github_card.items import GRAPHQL_URL, Items
 from custom_components.github_card.pat_auth import PAT_KEY
 from custom_components.github_card.projects import (
-    PROJECT_NUMBER, PROJECT_OWNER, PROJECT_TOKEN, enrich_issues, match_items, project_order, validate_project,
+    PROJECT_NUMBER, PROJECT_OWNER, PROJECT_TOKEN, async_project_board, enrich_issues, match_items, project_order, validate_project,
 )
 
 from .test_init import _setup, _ws
@@ -144,3 +144,54 @@ async def test_project_enrichment_returns_order(hass, entry):
         rows, diagnostic = await enrich_issues(hass, [ISSUE])
         assert rows[0]["project"]["status"] == "In Progress"
         assert diagnostic["status_order"] == ["Backlog", "In Progress"]
+
+
+async def test_board_includes_closed_and_enforces_separate_repository_auth(hass, entry):
+    project_nodes = [
+        {**NODE, "content": {**NODE["content"], "id": "issue7"}},
+        {**NODE, "content": {"id": "issue8", "number": 8, "repository": {"nameWithOwner": "owner/private"}}, "status": {"name": "Done"}},
+        {**NODE, "content": {"id": "hidden", "number": 9, "repository": {"nameWithOwner": "owner/other"}}},
+        {"type": "DRAFT_ISSUE"}, {"type": "REDACTED"}, {"type": "ISSUE", "isArchived": True},
+    ]
+    repo_nodes = [
+        {"id": "issue7", "number": 7, "repository": {"nameWithOwner": "owner/private"}, "title": "Open", "state": "OPEN"},
+        {"id": "issue8", "number": 8, "repository": {"nameWithOwner": "owner/private"}, "title": "Closed", "state": "CLOSED"},
+        {"id": "hidden", "number": 9, "repository": {"nameWithOwner": "owner/wrong"}, "title": "Never expose", "state": "OPEN"},
+    ]
+    page = {"title": "Board", "fields": {"nodes": [{"name": "Status", "options": [{"name": "In Progress"}, {"name": "Done"}]}]},
+            "items": {"nodes": project_nodes, "pageInfo": {}}}
+    with (
+        patch("custom_components.github_card.projects._page", AsyncMock(return_value=page)) as project,
+        patch("custom_components.github_card.projects._board_issues", AsyncMock(return_value=repo_nodes)) as issues,
+    ):
+        result = await async_project_board(hass)
+        assert result["title"] == "Board"
+        assert result["status_order"] == ["In Progress", "Done"]
+        assert {row["state"] for row in result["issues"]} == {"OPEN", "CLOSED"}
+        assert result["hidden"] == 2 and result["omitted"] == 1
+        assert project.call_args.args[1] == TOKEN
+        assert issues.call_args.args[1] == "fine_test_token"
+        assert "Never expose" not in str(result) and TOKEN not in str(result)
+        assert all("id" not in row for row in result["issues"])
+
+
+async def test_board_token_rotation_discards_results(hass, entry):
+    async def rotated(*args):
+        hass.config_entries.async_update_entry(entry, data={PAT_KEY: "changed"})
+        return {"items": {"nodes": [], "pageInfo": {}}}
+    with patch("custom_components.github_card.projects._page", side_effect=rotated):
+        result = await async_project_board(hass)
+        assert result["error"] == "account_changed" and result["issues"] == []
+
+
+async def test_board_endpoint_requires_admin(hass, entry, hass_ws_client, hass_read_only_access_token):
+    await _setup(hass, entry)
+    with patch("custom_components.github_card.panel.async_project_board", AsyncMock(return_value={"configured": True, "issues": [ISSUE]})) as fetch:
+        payload = {"type": f"{DOMAIN}/project_board"}
+        msg = await _ws(hass, hass_ws_client, payload)
+        assert msg["success"] and msg["result"]["issues"] == [ISSUE]
+        client = await hass_ws_client(hass, hass_read_only_access_token)
+        await client.send_json_auto_id(payload)
+        denied = await client.receive_json()
+        assert not denied["success"]
+        fetch.assert_awaited_once()
