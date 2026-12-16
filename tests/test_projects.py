@@ -51,12 +51,31 @@ async def test_validate_scope_and_board(hass, aioclient_mock):
     assert aioclient_mock.mock_calls[0][3]["Authorization"] == f"Bearer {TOKEN}"
 
 
-async def test_reject_broad_scope(hass, aioclient_mock):
-    aioclient_mock.post(GRAPHQL_URL, headers={"X-OAuth-Scopes": "repo, read:project"}, json={
+@pytest.mark.parametrize("scopes", ["repo, read:project", "project", "repo, project, workflow"])
+async def test_accept_additional_scopes(hass, aioclient_mock, scopes):
+    aioclient_mock.post(GRAPHQL_URL, headers={"X-OAuth-Scopes": scopes}, json={
+        "data": {"user": {"projectV2": {"title": "Board"}}},
+    })
+    await validate_project(async_get_clientsession(hass), TOKEN, "owner", 2)
+
+
+@pytest.mark.parametrize("scopes", ["repo", "", "public_repo, workflow"])
+async def test_reject_missing_project_scope(hass, aioclient_mock, scopes):
+    aioclient_mock.post(GRAPHQL_URL, headers={"X-OAuth-Scopes": scopes}, json={
         "data": {"user": {"projectV2": {"title": "Board"}}},
     })
     with pytest.raises(ValueError, match="project_scope"):
         await validate_project(async_get_clientsession(hass), TOKEN, "owner", 2)
+
+
+async def test_runtime_accepts_repo_scope_and_matches_private_issue(hass, entry, aioclient_mock):
+    aioclient_mock.post(GRAPHQL_URL, headers={"X-OAuth-Scopes": "repo, read:project"}, json={
+        "data": {"user": {"projectV2": {"items": {"nodes": [NODE], "pageInfo": {}}}}},
+    })
+    rows, diagnostic = await enrich_issues(hass, [ISSUE])
+    assert rows[0]["project"] == {"status": "In Progress", "priority": "High"}
+    assert diagnostic == {"configured": True, "matched": 1, "redacted": 0}
+    assert aioclient_mock.call_count == 1
 
 
 async def test_project_pagination_and_redacted(hass, entry):
