@@ -38,7 +38,7 @@ class GitHubPanelOwned {
       for (const row of rows) {
         if (row.pat_only) this._repoItems.delete(row.name);
       }
-      this._owned = { repositories: rows.filter((row) => !row.pat_only), error: this._errorText(err) };
+      this._owned = { repositories: rows.some((row) => row.pat_only) ? rows.filter((row) => !row.pat_only) : rows, error: this._errorText(err) };
     }
     this._ownedBusy = false;
     this._renderOwned();
