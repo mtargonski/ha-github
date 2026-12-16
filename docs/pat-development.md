@@ -65,3 +65,22 @@ References: https://docs.github.com/en/authentication/keeping-your-account-and-d
 ## Iteration 4.1 (2.27.4-dev.4.1)
 
 The initial live test with read:project alone returned zero matches and redacted private issues. The validator now requires read:project or project, and accepts additional scopes. For the next test use a separate short-lived classic PAT with read:project and repo. Warning: repo grants broad read/write access to private repositories accessible to the account, even though the integration sends only read queries. Keep the existing fine-grained PAT unchanged. The older restriction documented in iteration 4 no longer applies. If the test fails, revoke the temporary token and retain the working Issues card. No project mutation has been added.
+
+## Iteration 5 (2.27.4-dev.5)
+
+Live test of 4.1: all nine HomeSweetHome open issues matched with classic read:project + repo. The two PATs stay independent. No write operation is introduced.
+
+The card now reads the configured order of the Status/Priority single-select fields, supports collapsible status groups, status/priority/area filters and title/number search (commit search with Enter or blur). Filters apply before the display cap; only fetched open issues are searchable. Optional project fields are read under these exact names: Iteration (iteration), Target date (date), Package (single-select or text). Missing fields are omitted. These are not new fields created by the integration. Successful diagnostics are hidden by default; failures and redacted content remain visible. Closed issues, draft items, editing project state and configurable custom field names are out of scope.
+
+Example options for an existing card:
+
+```yaml
+group_by_status: true
+show_filters: true
+compact: true
+sort_by_priority: true
+collapse_groups: false
+show_diagnostics: false
+````
+
+PL: Kolejność statusów i priorytetów pochodzi z konfiguracji projektu. Filtry działają na pobranych zgłoszeniach, grupy można zwijać. Pola Iteration, Target date i Package pojawią się, jeżeli istnieją pod tymi nazwami i mają wartość. Tokeny bez zmian. Rollback do dev.4.1: 49a4c05ad5aef7651846246c8718166a2c498051.
