@@ -237,7 +237,24 @@ export class GitHubPanel extends HTMLElement {
     this._unsub = this._hass.connection
       .subscribeMessage(
         (events) => {
-          if (!this._busy && [].concat(events || []).some((ev) => ev?.entry?.domain === "github")) this._load();
+          const changes = [].concat(events || []);
+          if (!this._busy && changes.some((ev) => ev?.entry?.domain === "github")) this._load();
+          if (changes.some((ev) => ev?.entry?.domain === "github_card")) {
+            // Invalidate any outstanding admin requests when the PAT config changes.
+            this._ownedSeq = (this._ownedSeq || 0) + 1;
+            this._ownedTodoSeq = (this._ownedTodoSeq || 0) + 1;
+            for (const row of this._owned?.repositories || []) {
+              if (row.pat_only) this._repoItems.delete(row.name);
+            }
+            if (this._owned) this._owned.repositories = (this._owned.repositories || []).filter((row) => !row.pat_only);
+            this._ownedTodo = null;
+            this._ownedBusy = false;
+            this._renderOwned();
+            this._renderMyIssues();
+            this._updateTabBadges();
+            this._loadOwned();
+            this._loadOwnedTodo();
+          }
         },
         { type: "config_entries/subscribe" },
       )
@@ -282,8 +299,9 @@ export class GitHubPanel extends HTMLElement {
           this._renderItems("pulls");
           this._renderHandle();
           this._updateTabBadges();
-          // The poll refreshed To handle of My repositories too: its tab badge follows
+          // The normal OAuth poll also refreshes on-demand private data while the admin panel is open.
           this._loadOwnedTodo();
+          if (this._owned?.pat_enabled && !this._ownedBusy) this._loadOwned();
         },
         { type: "github_card/subscribe_items" },
       )
