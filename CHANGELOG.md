@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.6 - 2026-12-16
+
+### Fork preview
+- Responsive Issues card layouts: automatic by container width, compact, list and table; arbitrary label filtering, optional view switch and HA Sections grid sizing. Legacy compact configuration is preserved. Preview only until CI and dev.5 smoke test pass.
+
 ## 2.27.4-dev.5 - 2026-12-16
 
 ### Fork preview

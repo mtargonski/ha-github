@@ -84,3 +84,10 @@ show_diagnostics: false
 ````
 
 PL: Kolejność statusów i priorytetów pochodzi z konfiguracji projektu. Filtry działają na pobranych zgłoszeniach, grupy można zwijać. Pola Iteration, Target date i Package pojawią się, jeżeli istnieją pod tymi nazwami i mają wartość. Tokeny bez zmian. Rollback do dev.4.1: 49a4c05ad5aef7651846246c8718166a2c498051.
+
+
+## Iteration 6 (2.27.4-dev.6): responsive Issues card (unpublished preview)
+
+`view_mode: auto` chooses compact below 420 px, list from 420 px, and table from 820 px of card width. Explicit `list`, `compact`, `table` override auto; legacy `compact: true/false` maps to compact/list when no mode is set. `vertical` is accepted as an alias of list. `show_view_switch: true` enables an in-memory override; filters and modes are not stored in localStorage. Arbitrary label, area, status, priority and search filters apply before max_issues. No changes to backend or tokens.
+
+PL: ustaw `view_mode: auto` w konfiguracji karty po instalacji zatwierdzonego dev.6. Istniejące compact: true pozostaje kompaktowe, chyba że podasz view_mode. Przełącznik widoku nie zapisuje danych w przeglądarce. Test na desktopie, telefonie, z pustą listą i kontem bez admina. Rollback do dev.5: 2272e1f0496130a68bf496541c1f5916a982199b; ostatni potwierdzony wizualnie dev.4.1: 49a4c05ad5aef7651846246c8718166a2c498051. Nie instalować tej gałęzi przed zielonym CI i smoke testem dev.5.

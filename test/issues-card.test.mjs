@@ -6,7 +6,7 @@ globalThis.HTMLElement = class {
   attachShadow() { this.shadowRoot = { innerHTML: "", querySelector: () => null }; }
 };
 globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
-const { GitHubIssuesCard, issueCardConfig, issueCardRows, issueOrder, issueFilterRows } = await import("../src/github-card/issues-card.js");
+const { GitHubIssuesCard, issueCardConfig, issueCardRows, issueOrder, issueFilterRows, issueLayout } = await import("../src/github-card/issues-card.js");
 
 const row = { repo: "owner/private", number: 7, title: '<script>alert(1)</script>', updated: "2026-12-01T10:00:00Z", labels: [{ name: "<bad>", color: "red;display:none" }] };
 function card(callWS, admin = true) {
@@ -130,5 +130,60 @@ test("groups are collapsible, project order is preserved and optional metadata d
   assert.match(html, /Pakiet: Release A/);
   assert.match(html, /Termin: 2027-01-05/);
   assert.doesNotMatch(html, /Dopasowania w projekcie: 2/);
+  c.disconnectedCallback();
+});
+
+
+test("table mode uses full grid width and filters arbitrary labels", async () => {
+  const c = card(async () => ({ issues: [{ ...row, labels: [{ name: "bug" }], project: { status: "Backlog" } }, { ...row, number: 8, labels: [{ name: "enhancement" }] }], total: 2 }));
+  c._config = issueCardConfig({ repository: "owner/private", view_mode: "table" });
+  c._filters.label = "bug";
+  await c._load();
+  assert.equal(c.getGridOptions().columns, "full");
+  assert.match(c.shadowRoot.innerHTML, /<table>/);
+  assert.match(c.shadowRoot.innerHTML, /data-view-mode="table" aria-pressed="true"/);
+  assert.match(c.shadowRoot.innerHTML, /issues\/7/);
+  assert.doesNotMatch(c.shadowRoot.innerHTML, /issues\/8/);
+  c.disconnectedCallback();
+});
+
+test("auto layout uses container width and legacy config remains compatible", () => {
+  assert.equal(issueCardConfig({}).view_mode, "auto");
+  assert.equal(issueCardConfig({ compact: true }).view_mode, "compact");
+  assert.equal(issueCardConfig({ compact: false }).view_mode, "list");
+  assert.equal(issueCardConfig({ view_mode: "vertical" }).view_mode, "list");
+  assert.equal(issueCardConfig({ compact: true, view_mode: "auto" }).view_mode, "auto");
+  assert.equal(issueLayout("auto", 320), "compact");
+  assert.equal(issueLayout("auto", 550), "list");
+  assert.equal(issueLayout("auto", 900), "table");
+  assert.equal(issueLayout("table", 300), "table");
+});
+
+test("auto rendering changes with width and display limit is applied after label filtering", async () => {
+  const c = card(async () => ({ issues: [{ ...row, number: 8, updated: "2026-12-10", labels: [{ name: "other" }] }, { ...row, labels: [{ name: "bug" }] }], total: 2 }));
+  c._config = issueCardConfig({ repository: "owner/private", max_issues: 1, view_mode: "auto" });
+  c._filters.label = "bug";
+  c._width = 320;
+  await c._load();
+  assert.match(c.shadowRoot.innerHTML, /class="issue compact"/);
+  assert.match(c.shadowRoot.innerHTML, /issues\/7/);
+  assert.doesNotMatch(c.shadowRoot.innerHTML, /issues\/8/);
+  c._width = 900;
+  c._render();
+  assert.match(c.shadowRoot.innerHTML, /<table>/);
+  assert.match(c.shadowRoot.innerHTML, /data-view-mode="auto" aria-pressed="true"/);
+  c.disconnectedCallback();
+});
+
+test("empty table and non-admin auto mode do not render private content", async () => {
+  const c = card(async () => ({ issues: [], total: 0 }));
+  c._config = issueCardConfig({ view_mode: "auto" });
+  c._width = 900;
+  await c._load();
+  assert.match(c.shadowRoot.innerHTML, /Brak otwartych zgłoszeń/);
+  c._hass.user.is_admin = false;
+  c._rows = [row];
+  c._render();
+  assert.doesNotMatch(c.shadowRoot.innerHTML, /owner\/private|alert\(1\)/);
   c.disconnectedCallback();
 });
