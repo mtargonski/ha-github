@@ -3,7 +3,12 @@
 ## 2.27.4-dev.7 - 2026-12-16
 
 ### Fork preview
-- Read-only Projects tab with full-width Board, Table and List, status order, empty lanes, repository/label/status/priority/search filters and separate repository authorization. Only authorized open issues are exposed; closed, draft, PR and archived items excluded. Unpublished preview.
+- Read-only Projects tab with full-width Board, Table and List, status order, empty lanes, repository/label/status/priority/search filters and separate repository authorization. Only authorized open issues are exposed; closed, draft, PR and archived items excluded. 
+
+## 2.27.4-dev.6.1 - 2026-12-16
+
+### Fork preview fix
+- Synchronize backend VERSION with manifest and package versions so dashboard resource and panel URLs invalidate the previous frontend cache. Add CI version consistency check. Private GitHub issue links still require browser login to an authorized GitHub account.
 
 ## 2.27.4-dev.6 - 2026-12-16
 
