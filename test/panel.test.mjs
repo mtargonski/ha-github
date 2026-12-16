@@ -1026,7 +1026,9 @@ test("Issues Board saves a normalized grouping prefix in HA options", async () =
   let request;
   p._hass.callWS = async msg => { request=msg; return {ok:true,settings:{issue_board_prefix:"stage"}}; };
   await p._saveBoardPrefix("Stage:");
-  assert.deepEqual(request,{type:"github_card/update_settings",issue_board_prefix:"stage"});
+  assert.equal(request.type,"github_card/update_settings");
+  assert.equal(request.issue_board_prefix,"stage");
+  assert.equal(Object.keys(request).length,2);
   assert.equal(p._settings.issue_board_prefix,"stage");
   assert.equal(p._boardPrefixError,false);
 });
