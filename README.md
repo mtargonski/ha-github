@@ -16,7 +16,7 @@
 
 Home Assistant integration for your GitHub repositories: an **admin sidebar panel** to follow them in the GitHub integration, see their open issues and pull requests and your own open pull requests across every repository, and **Lovelace cards** with their stars, forks, open issues and pull requests, latest release and commit.
 
-It works on top of the core [GitHub integration](https://www.home-assistant.io/integrations/github/): no token of its own, entities **discovered automatically**, whatever the language of your installation.
+It works on top of the core [GitHub integration](https://www.home-assistant.io/integrations/github/): entities **discovered automatically**, whatever the language of your installation. This development fork also offers an optional read-only fine-grained PAT for private repositories in the administrator panel, without replacing OAuth. See [PAT preview setup and rollback (EN/PL)](docs/pat-development.md).
 
 [![Open your Home Assistant instance and open a repository inside the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=mtargonski&repository=ha-github&category=integration)
 
