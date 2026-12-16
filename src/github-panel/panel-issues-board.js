@@ -160,7 +160,7 @@ class GitHubPanelIssuesBoard {
       const value = issueColumnText(row,key,prefix,s.conflict);
       return esc(key === "state" ? (value === "CLOSED" ? s.closed : s.open) : value || (key === "status" ? s.unassigned : "—"));
     };
-    const table = `<div class="card pb-table"><table style="min-width:${Math.max(400,columns.length*120)}px"><colgroup>${columns.map(key=>`<col${key==="issue"?' style="width:40%"':""}>`).join("")}</colgroup><thead><tr>${columns.map(key=>`<th>${esc(issueColumnTitle(key,s))}</th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(key=>`<td>${cell(row,key)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    const table = `<div class="card pb-table" style="--issue-table-min:${Math.max(400,columns.length*120)}px"><table><colgroup>${columns.map(key=>`<col${key==="issue"?' style="width:40%"':""}>`).join("")}</colgroup><thead><tr>${columns.map(key=>`<th>${esc(issueColumnTitle(key,s))}</th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(key=>`<td>${cell(row,key)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
     host.innerHTML = header + (data.error ? `<div class="card cbody">${esc(s.unavailable)} (${esc(data.error)})</div>` : (rows.length || (mode === "board" && statuses.length) ? (mode === "board" ? board : mode === "list" ? list : table) : `<div class="card cbody">${esc(s.empty)}</div>`));
     host.querySelector("[data-pb-scope]")?.addEventListener("change", event => { this._issueBoardRepo = event.target.value; this._issueBoardFilters = {}; this._loadIssueBoard(); });
     host.querySelector("[data-pb-state]")?.addEventListener("change", event => { this._issueBoardState = event.target.value; this._issueBoardFilters = {}; this._loadIssueBoard(); });

@@ -238,7 +238,7 @@ export const GITHUB_PANEL_STYLE = `
     .pb-list { display:grid; gap:8px; min-width:0; }
     .pb-list .pb-item { margin:0; }
     .pb-table { overflow-x:auto; max-width:100%; }
-    .pb-table table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:left; font-size:13px; }
+    .pb-table table { width:100%; min-width:var(--issue-table-min,400px); table-layout:fixed; border-collapse:collapse; text-align:left; font-size:13px; }
     .pb-table th,.pb-table td { padding:10px; border-bottom:1px solid var(--divider-color); vertical-align:top; }
     .pb-table td { overflow-wrap:anywhere; }
     .pb-table a { color:var(--primary-text-color); font-weight:600; }

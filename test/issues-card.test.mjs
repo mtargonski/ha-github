@@ -164,9 +164,9 @@ test("grouped tables share configured columns and hide empty optional fields", a
     table_columns:"status,issue,field:iteration,priority,field:missing",hide_empty_columns:true});
   await c._load();
   const headers=[...c.shadowRoot.innerHTML.matchAll(/<thead><tr>(.*?)<\/tr><\/thead>/g)].map(x=>x[1]);
+  c.disconnectedCallback();
   assert.equal(headers.length,2);
   assert.equal(headers[0],headers[1]);
   assert.match(headers[0],/<th>Status<\/th><th>Zgłoszenie<\/th><th>iteration<\/th><th>Priorytet<\/th>/);
   assert.doesNotMatch(headers[0],/missing/);
-  c.disconnectedCallback();
 });
