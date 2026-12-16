@@ -132,3 +132,17 @@ test("groups are collapsible, project order is preserved and optional metadata d
   assert.doesNotMatch(html, /Dopasowania w projekcie: 2/);
   c.disconnectedCallback();
 });
+
+
+test("table mode uses full grid width and filters arbitrary labels", async () => {
+  const c = card(async () => ({ issues: [{ ...row, labels: [{ name: "bug" }], project: { status: "Backlog" } }, { ...row, number: 8, labels: [{ name: "enhancement" }] }], total: 2 }));
+  c._config = issueCardConfig({ repository: "owner/private", view_mode: "table" });
+  c._filters.label = "bug";
+  await c._load();
+  assert.equal(c.getGridOptions().columns, "full");
+  assert.match(c.shadowRoot.innerHTML, /<table>/);
+  assert.match(c.shadowRoot.innerHTML, /data-view-mode="table" aria-pressed="true"/);
+  assert.match(c.shadowRoot.innerHTML, /issues\/7/);
+  assert.doesNotMatch(c.shadowRoot.innerHTML, /issues\/8/);
+  c.disconnectedCallback();
+});
