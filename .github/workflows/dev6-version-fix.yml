@@ -30,7 +30,11 @@ jobs:
           manifest = json.loads(Path("custom_components/github_card/manifest.json").read_text())["version"]
           package = json.loads(Path("package.json").read_text())["version"]
           version = re.search(r'^VERSION = "([^"]+)"', Path("custom_components/github_card/const.py").read_text(), re.M).group(1)
-          assert manifest == package == version, (manifest, package, version)
+          card = re.search(r'^export const VERSION = "([^"]+)"', Path("src/github-card/core.js").read_text(), re.M).group(1)
+          panel = re.search(r'^export const GITHUB_PANEL_VERSION = "([^"]+)"', Path("src/github-panel/core.js").read_text(), re.M).group(1)
+          lock = json.loads(Path("package-lock.json").read_text())
+          versions = (manifest, package, version, card, panel, lock["version"], lock["packages"][""]["version"])
+          assert len(set(versions)) == 1, versions
           PY
       - run: npm ci
       - run: npm run check
