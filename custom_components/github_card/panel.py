@@ -81,7 +81,7 @@ from .gh_cli import MAX_DESCRIPTION, MAX_HOMEPAGE, MAX_TOPICS, VISIBILITIES, asy
 from .issue_labels import async_issue_label_catalog
 from .items import async_items, async_mine, async_owned_todo, async_repo_items, current_items, current_todo
 from .owned import async_owned, current_owned
-from .private_repositories import async_private_items, async_private_snapshot, merge_owned, merge_todo, pat_token
+from .private_repositories import async_private_items, async_private_snapshot, merge_owned, merge_todo, merge_mine, pat_token
 from .repositories import async_add_repository, async_apply, async_overview, github_entry
 from .settings import PROTECT, RULESETS_FROM, config_entry, hide_toolbar, settings
 
@@ -263,7 +263,12 @@ async def _ws_mine(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     """The open pull requests of the token's user, across every repository. Cached 5 minutes by the integration;
     ``refresh`` (the panel's Refresh button) asks GitHub again."""
     mine = await async_mine(hass, refresh=msg["refresh"])
-    connection.send_result(msg["id"], mine.as_dict())
+    token = pat_token(hass)
+    if token:
+        private = await async_private_snapshot(hass, token, refresh=msg["refresh"])
+        connection.send_result(msg["id"], merge_mine(mine, private))
+    else:
+        connection.send_result(msg["id"], mine.as_dict())
 
 
 @websocket_api.websocket_command(
@@ -276,7 +281,7 @@ async def _ws_owned(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     public = await async_owned(hass, refresh=msg["refresh"])
     token = pat_token(hass)
     if token:
-        private = await async_private_snapshot(hass, token)
+        private = await async_private_snapshot(hass, token, refresh=True) if msg["refresh"] else await async_private_snapshot(hass, token)
         connection.send_result(msg["id"], merge_owned(public, private))
     else:
         connection.send_result(msg["id"], public.as_dict())
@@ -292,7 +297,7 @@ async def _ws_owned_todo(hass: HomeAssistant, connection: websocket_api.ActiveCo
     public = await async_owned_todo(hass, refresh=msg["refresh"])
     token = pat_token(hass)
     if token:
-        private = await async_private_snapshot(hass, token)
+        private = await async_private_snapshot(hass, token, refresh=True) if msg["refresh"] else await async_private_snapshot(hass, token)
         connection.send_result(msg["id"], merge_todo(public, private))
     else:
         connection.send_result(msg["id"], public.as_dict())
@@ -336,7 +341,7 @@ async def _ws_dashboard_issues(hass: HomeAssistant, connection: websocket_api.Ac
     else:
         public = await async_owned_todo(hass, refresh=msg["refresh"])
         if token:
-            private = await async_private_snapshot(hass, token)
+            private = await async_private_snapshot(hass, token, refresh=True) if msg["refresh"] else await async_private_snapshot(hass, token)
             merged = merge_todo(public, private)
         else:
             merged = public.as_dict()

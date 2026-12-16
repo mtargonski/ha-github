@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import copy
+import hashlib
 import re
 import time
 from dataclasses import dataclass, field
@@ -12,7 +14,10 @@ import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .items import GRAPHQL_URL, Items, build_query, parse
+from .items import GRAPHQL_URL, Items, Mine, build_query, parse
+from .account import access_token
+from .const import DOMAIN
+from .repositories import github_entry
 from .owned import Owned
 from .pat_auth import PAT_KEY, validate_pat
 from .settings import config_entry
@@ -23,6 +28,8 @@ MAX_PAGES = 20
 PAGE_SIZE = 100
 ITEM_BATCH = 10
 MAX_ITEM_REPOS = 100
+PRIVATE_SNAPSHOT_TTL = 30
+PRIVATE_CACHE = "private_admin_snapshot"
 
 
 @dataclass
@@ -62,6 +69,7 @@ def private_repository(row: dict[str, Any]) -> dict[str, Any] | None:
         "stats": {
             "stargazers_count": row.get("stargazers_count"),
             "forks_count": row.get("forks_count"),
+            "subscribers_count": row.get("subscribers_count"),
             # REST open_issues_count also counts pull requests; don't display it as issues.
         },
         "latest": {},
@@ -180,7 +188,7 @@ async def async_private_items(hass: HomeAssistant, repo: str) -> Items:
     return items
 
 
-async def async_private_snapshot(hass: HomeAssistant, token: str) -> PrivateOwned:
+async def _fetch_private_snapshot(hass: HomeAssistant, token: str) -> PrivateOwned:
     """Load counts before expansion and open items for the administrator's tabs."""
     owned = await async_private_owned(hass, token)
     if owned.error:
@@ -208,6 +216,53 @@ async def async_private_snapshot(hass: HomeAssistant, token: str) -> PrivateOwne
             row["stats"].update(issues_count=counts["issues"], pulls_count=counts["pulls"])
     owned.items = combined
     return owned
+
+
+async def async_private_snapshot(hass: HomeAssistant, token: str, refresh: bool = False) -> PrivateOwned:
+    """Short-lived administrator-only snapshot; never persisted or used by public pollers."""
+    cache = hass.data.setdefault(DOMAIN, {})
+    oauth = access_token(hass, github_entry(hass))
+    key = hashlib.sha256((token + "\\0" + (oauth or "")).encode()).hexdigest()
+    if pat_token(hass) != token:
+        cache.pop(PRIVATE_CACHE, None)
+        return PrivateOwned(error="account_changed")
+    saved = cache.get(PRIVATE_CACHE)
+    if saved and saved[0] != key:
+        cache.pop(PRIVATE_CACHE, None)
+        saved = None
+    if not refresh and saved and time.monotonic() - saved[1] < PRIVATE_SNAPSHOT_TTL:
+        return copy.deepcopy(saved[2])
+    cache.pop(PRIVATE_CACHE, None)
+    answer = await _fetch_private_snapshot(hass, token)
+    if pat_token(hass) != token or access_token(hass, github_entry(hass)) != oauth:
+        cache.pop(PRIVATE_CACHE, None)
+        return PrivateOwned(error="account_changed")
+    if not answer.error and answer.items is not None and not answer.items.error:
+        cache[PRIVATE_CACHE] = (key, time.monotonic(), copy.deepcopy(answer))
+    return answer
+
+
+def merge_mine(public: Mine, private: PrivateOwned) -> dict[str, Any]:
+    """Own authorized private PRs, distinct from others' PRs in To handle."""
+    result = public.as_dict()
+    if public.viewer and private.login and public.viewer.casefold() != private.login.casefold():
+        private = PrivateOwned(error="account_mismatch")
+    result["pat_error"] = private.error or (private.items.error if private.items else None)
+    if private.error or private.items is None or not private.login:
+        return result
+    eligible = {row["name"].casefold() for row in private.repositories if not row.get("archived")}
+    rows = [row for row in private.items.pulls if row["repo"].casefold() in eligible
+            and (row.get("author") or "").casefold() == private.login.casefold()]
+    result["pulls"] = _merge_items(public.pulls, rows)
+    result["viewer"] = public.viewer or private.login
+    result["oauth_error"] = public.error
+    result["error"] = None
+    result["pending"] = False
+    result["fetched_at"] = time.time()
+    result["pat_truncated"] = sum(max(0, counts.get("pulls", 0) -
+        sum(row["repo"] == name for row in private.items.pulls))
+        for name, counts in private.items.totals.items() if name.casefold() in eligible)
+    return result
 
 
 def _merge_items(public: list[dict], private: list[dict]) -> list[dict]:

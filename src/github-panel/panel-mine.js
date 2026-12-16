@@ -35,6 +35,7 @@ class GitHubPanelMine {
     }
     const pulls = this._mine.pulls || [];
     const notes = [];
+    for (const warning of [this._mine.pat_error, this._mine.oauth_error, this._mine.pat_truncated ? "Some private pull requests may be missing." : null].filter(Boolean)) notes.push(`<div class="note" role="status">${esc(warning)}</div>`);
     if (this._mine.error) notes.push(`<div class="note bad" role="status">${esc(this._t("items_error", { error: this._mine.error }))}</div>`);
     host.innerHTML = `
       ${top({ tone: this._mine.error ? "bad" : pulls.length ? "" : "muted", text: this._t("open_n", { n: pulls.length }) }, this._fetchedLine(this._mine),

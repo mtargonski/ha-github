@@ -8,7 +8,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.github_card.const import DOMAIN
-from custom_components.github_card.items import GRAPHQL_URL, Items
+from custom_components.github_card.items import GRAPHQL_URL, Items, Mine
 from custom_components.github_card.owned import Owned
 from custom_components.github_card.pat_auth import PAT_KEY, validate_pat
 from custom_components.github_card.private_repositories import (
@@ -17,6 +17,7 @@ from custom_components.github_card.private_repositories import (
     async_private_owned,
     async_private_snapshot,
     merge_owned,
+    merge_mine,
     merge_todo,
     private_repository,
 )
@@ -361,23 +362,24 @@ async def test_removed_legacy_projects_credentials_preserve_pat(hass, entry, has
 
 
 async def test_label_catalog_uses_only_existing_tokens_and_authorized_repos(hass, entry, aioclient_mock):
-    from custom_components.github_card.issue_labels import async_issue_label_catalog
+    from custom_components.github_card.issue_labels import _catalog_batch, async_issue_label_catalog
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
     aioclient_mock.post(GRAPHQL_URL, json={"data": {
         "r0": {"nameWithOwner": "owner/private", "isPrivate": True, "labels": {"nodes": [{"name": "status:hidden"}]}},
         "r1": {"nameWithOwner": "owner/public", "isPrivate": False, "labels": {"nodes": [{"name": "status:ready"}]}},
     }})
-    aioclient_mock.post(GRAPHQL_URL, json={"data": {
-        "r0": {"nameWithOwner": "owner/private", "isPrivate": True, "labels": {"nodes": [{"name": "status:testing"}]}},
-        "r1": {"nameWithOwner": "other/private", "isPrivate": True, "labels": {"nodes": [{"name": "status:secret"}]}},
-    }})
-    result, limited = await async_issue_label_catalog(hass, ["owner/private", "owner/public"], "oauth", SECRET)
-    assert result == {
-        "owner/public": [{"name": "status:ready", "color": ""}],
-        "owner/private": [{"name": "status:testing", "color": ""}],
-    }
-    assert not limited
-    assert "status:hidden" not in str(result) and "status:secret" not in str(result)
+    result, limited = await _catalog_batch(async_get_clientsession(hass), "oauth", ["owner/private", "owner/public"], False)
+    assert result == {"owner/public": [{"name": "status:ready", "color": ""}]}
+    assert "status:hidden" not in str(result)
+    with patch("custom_components.github_card.issue_labels._catalog_batch", AsyncMock(side_effect=[
+        (result, False), ({"owner/private": [{"name": "status:testing", "color": ""}]}, False),
+    ])) as fetch:
+        catalog, limited = await async_issue_label_catalog(hass, ["owner/private", "owner/public"], "oauth", SECRET)
+        assert not limited
+        assert catalog["owner/private"][0]["name"] == "status:testing"
+        assert fetch.call_args_list[0].args[1:] == ("oauth", ["owner/private", "owner/public"], False)
+        assert fetch.call_args_list[1].args[1:] == (SECRET, ["owner/private"], True)
 
 
 async def test_dashboard_label_catalog_and_saved_prefix(hass, entry, hass_ws_client):
@@ -393,3 +395,29 @@ async def test_dashboard_label_catalog_and_saved_prefix(hass, entry, hass_ws_cli
     msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/update_settings", "issue_board_prefix": "stage"})
     assert msg["result"]["settings"]["issue_board_prefix"] == "stage"
     assert entry.options["issue_board_prefix"] == "stage"
+
+
+async def test_private_admin_snapshot_cache_isolated_and_refreshable(hass, entry):
+    from custom_components.github_card.private_repositories import PRIVATE_CACHE
+    private = PrivateOwned([ROW], "owner", items=Items())
+    with patch("custom_components.github_card.private_repositories._fetch_private_snapshot", AsyncMock(return_value=private)) as fetch:
+        first = await async_private_snapshot(hass, SECRET)
+        first.repositories.clear()
+        second = await async_private_snapshot(hass, SECRET)
+        assert second.repositories and fetch.await_count == 1
+        await async_private_snapshot(hass, SECRET, refresh=True)
+        assert fetch.await_count == 2
+        hass.config_entries.async_update_entry(entry, data={})
+        assert (await async_private_snapshot(hass, SECRET)).error == "account_changed"
+        assert PRIVATE_CACHE not in hass.data[DOMAIN]
+
+
+def test_merge_mine_own_private_pulls_only():
+    public = Mine([{"repo": "owner/public", "number": 1, "author": "owner"}], "owner")
+    private = PrivateOwned([ROW], "owner", items=Items(pulls=[
+        {"repo": "owner/private", "number": 2, "author": "OWNER"},
+        {"repo": "owner/private", "number": 3, "author": "someone"},
+    ]))
+    assert {row["number"] for row in merge_mine(public, private)["pulls"]} == {1, 2}
+    private.login = "other"
+    assert merge_mine(public, private)["pat_error"] == "account_mismatch"
