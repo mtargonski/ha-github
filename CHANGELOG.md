@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.2 - 2026-12-16
+
+### Fork preview
+- Load private issue and pull request counters before opening a repository. Merge private issues into My issues, add repository filtering and refresh the admin panel alongside the existing OAuth poll. Keep private data out of shared caches, notifications and HA entities.
+
 ## 2.27.4-dev.1 - 2026-12-16
 
 ### Fork preview
