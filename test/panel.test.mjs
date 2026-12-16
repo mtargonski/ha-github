@@ -1082,3 +1082,26 @@ test("workflow settings are opt-in and list only mobile notification recipients"
   assert.equal(request.issue_notify_minutes,5);
   assert.equal(request.issue_notify_targets,"notify.mobile_app_phone");
 });
+
+
+test("notification diagnostics show timestamps and distinguish tests from delivery", async () => {
+  const p=panel(); p._hass.language="pl";p._hass.user={is_admin:true,id:"admin"};
+  p._settings={issue_notify_enabled:true,issue_notify_targets:"notify.mobile_app_phone"};
+  p._workflowDiagnostics={last_scan_at:1760000000,issue_count:15,changes:{testing:1},delivery:{at:1760000001,accepted:1,failed:0,result:"accepted"}};
+  const html=p._workflowSettingsHtml();
+  assert.match(html,/Monitorowane zgłoszenia/);
+  assert.match(html,/Ostatnia wysyłka/);
+  assert.match(html,/Ostatni test/);
+  assert.match(html,/Sprawdź teraz/);
+  assert.match(html,/Wyślij powiadomienie testowe/);
+  let request;
+  p._hass.callWS=async msg=>{request=msg;return {result:"accepted",workflow_status:"ok",workflow_diagnostics:{test_delivery:{accepted:1}}};};
+  await p._workflowAction("test");
+  assert.equal(request.type,"github_card/workflow_action");
+  assert.equal(request.action,"test");
+  assert.equal(p._workflowActionResult,"accepted");
+  p._draft={issue_notify_enabled:false};
+  request=null;
+  await p._workflowAction("scan");
+  assert.equal(request,null);
+});

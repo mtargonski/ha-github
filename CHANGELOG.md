@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.27.4-dev.10 - 2026-12-16
+
+- Administrator-only private discussions and release download metrics, using the existing PAT, bounded requests and a separate credential-bound in-memory cache. Unknown values remain unknown.
+- Notification diagnostics (scan timestamps, aggregate counts, delivery results), explicit manual scan and mobile test buttons with cooldown and backoff. No new credentials or automatic sends.
+- Harden OAuth account rotation checks and exclude private repositories from the legacy public owned-repository background poller.
+
 ## 2.27.4-dev.9 - 2026-12-16
 
 - Opt-in Issues workflow notifications, with a repository allowlist, configurable status label prefix and watched statuses, selected mobile notification actions, and aggregate Home Assistant events. Bounded complete snapshots, persistent opaque fingerprints for deduplication, silent initial scan, backoff on errors, and no new token or write access.

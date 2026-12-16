@@ -167,3 +167,42 @@ async def test_poller_credentials_change_discards_pending_read(hass):
         await poller._fetch()
         assert poller.last_result == "account_or_settings_changed"
         save.assert_not_awaited()
+
+
+async def test_manual_actions_diagnostics_and_cooldown(hass):
+    calls = []
+    async def notify(call):
+        calls.append(dict(call.data))
+    hass.services.async_register("notify", "mobile_app_phone", notify)
+    poller = IssueWorkflowPoller(hass, lambda: CONFIG)
+    poller._active = True
+    with (
+        patch.object(poller, "_credentials", return_value=("oauth", "pat")),
+        patch("custom_components.github_card.issue_notifications.async_read_workflow", AsyncMock(return_value=({KEY: ("OPEN", "testing")}, None))) as read,
+    ):
+        assert await poller.async_action("scan") == "baseline"
+        assert poller.diagnostics()["issue_count"] == 1
+        assert poller.diagnostics()["last_success_at"] is not None
+        assert await poller.async_action("scan") == "cooldown"
+        assert await poller.async_action("test") == "accepted"
+        assert await poller.async_action("test") == "cooldown"
+        assert read.await_count == 1
+    assert len(calls) == 1
+    diag = poller.diagnostics()
+    assert diag["delivery"] is None and diag["test_delivery"]["accepted"] == 1
+    assert "owner/private" not in str(diag)
+    assert diag["changes"] == {}
+
+
+async def test_manual_workflow_endpoint_is_admin_only(hass, hass_ws_client, hass_read_only_access_token):
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from custom_components.github_card.const import DOMAIN
+    entry = MockConfigEntry(domain=DOMAIN, title="GitHub Card", data={})
+    entry.add_to_hass(hass)
+    await _setup(hass, entry)
+    payload = {"type": f"{DOMAIN}/workflow_action", "action": "test"}
+    result = await _ws(hass, hass_ws_client, payload)
+    assert result["success"] and result["result"]["result"] == "disabled"
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    await client.send_json_auto_id(payload)
+    assert not (await client.receive_json())["success"]

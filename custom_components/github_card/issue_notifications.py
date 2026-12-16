@@ -260,6 +260,13 @@ class IssueWorkflowPoller(IntervalPoller):
         self._failures = 0
         self.last_result = "disabled"
         self._last_config = None
+        self._last_scan_at = None
+        self._last_success_at = None
+        self._last_issue_count = None
+        self._last_changes = {}
+        self._last_delivery = None
+        self._last_test = None
+        self._last_manual = {"scan": -60.0, "test": -60.0}
 
     def _interval(self):
         config = notification_config(self._options())
@@ -293,6 +300,48 @@ class IssueWorkflowPoller(IntervalPoller):
         if changed and self._interval():
             self.async_refresh_soon()
 
+    def diagnostics(self):
+        """Aggregate, in-memory diagnostics; timestamps are Unix seconds."""
+        now = time.time()
+        delay = max(0.0, self._next - time.monotonic())
+        return {
+            "status": self.last_result, "busy": self._lock.locked(),
+            "last_scan_at": self._last_scan_at, "last_success_at": self._last_success_at,
+            "issue_count": self._last_issue_count, "changes": dict(self._last_changes),
+            "backoff_until": now + delay if delay else None,
+            "next_scan_estimate": max(now, self._last_scan_at + self._interval() * 60, now + delay)
+                if self._interval() and self._last_scan_at is not None else None,
+            "delivery": dict(self._last_delivery) if self._last_delivery else None,
+            "test_delivery": dict(self._last_test) if self._last_test else None,
+        }
+
+    async def async_action(self, action):
+        """Explicit administrator request; respect the same lock, backoff and cooldown."""
+        if action not in ("scan", "test"):
+            return "invalid_action"
+        if not self._active or not self._interval():
+            return "disabled"
+        now = time.monotonic()
+        if self._lock.locked():
+            return "busy"
+        if now - self._last_manual[action] < 30:
+            return "cooldown"
+        if action == "scan" and now < self._next:
+            return "backoff"
+        self._last_manual[action] = now
+        if action == "scan":
+            await self._fetch()
+            return self.last_result
+        async with self._lock:
+            config = notification_config(self._options())
+            credentials = self._credentials()
+            if not config["issue_notify_targets"]:
+                return "no_recipient"
+            pl = (self._hass.config.language or "").startswith("pl")
+            self._last_test = await self._send_mobile(config, credentials,
+                "Test powiadomienia GitHub Card" if pl else "GitHub Card notification test")
+            return self._last_test["result"]
+
     def _credentials(self):
         return access_token(self._hass, github_entry(self._hass)), pat_token(self._hass)
 
@@ -306,6 +355,7 @@ class IssueWorkflowPoller(IntervalPoller):
         if self._lock.locked() or time.monotonic() < self._next:
             return
         async with self._lock:
+            self._last_scan_at = time.time()
             config = notification_config(self._options())
             credentials = self._credentials()
             rows, error = await async_read_workflow(self._hass, config, *credentials)
@@ -347,6 +397,9 @@ class IssueWorkflowPoller(IntervalPoller):
                 return
             self._failures = 0
             self._next = 0.0
+            self._last_success_at = time.time()
+            self._last_issue_count = len(rows)
+            self._last_changes = counts
             self.last_result = "baseline" if old is None else "ok"
             if not counts or not self._unchanged(config, credentials):
                 return
@@ -367,16 +420,30 @@ class IssueWorkflowPoller(IntervalPoller):
                 if not self._unchanged(config, credentials):
                     return
                 hass.bus.async_fire(EVENT, {"kind": kind, "count": count})
+        self._last_delivery = await self._send_mobile(config, credentials, message)
+        if self._last_delivery["result"] in ("recipient_unavailable", "delivery_failed"):
+            self.last_result = self._last_delivery["result"]
+
+    async def _send_mobile(self, config, credentials, message):
+        hass = self._hass
+        accepted = failed = 0
+        result = "no_recipient"
         for target in _parts(config["issue_notify_targets"]):
             if not self._unchanged(config, credentials):
-                return
+                result = "account_or_settings_changed"
+                break
             service = target.split(".", 1)[1]
             if not TARGET.fullmatch(target) or not hass.services.has_service("notify", service):
-                self.last_result = "recipient_unavailable"
+                failed += 1
+                result = "recipient_unavailable"
                 continue
             try:
                 await hass.services.async_call("notify", service, {"title": "GitHub Card", "message": message,
                     "data": {"url": "/github-config", "clickAction": "/github-config"}}, blocking=True)
+                accepted += 1
+                if not failed:
+                    result = "accepted"
             except Exception:
-                # A notify provider can include request data in its error. Do not log it.
-                self.last_result = "delivery_failed"
+                failed += 1
+                result = "delivery_failed"
+        return {"at": time.time(), "accepted": accepted, "failed": failed, "result": result}

@@ -190,8 +190,8 @@ async def async_cached_viewer(
     result = build(pages, now)
     if prepare:
         await prepare(result)
-        if _token(hass)[0] != token:
-            return failed("account_changed")
+    if _token(hass)[0] != token:
+        return failed("account_changed")
     cache[key] = result
     return result
 

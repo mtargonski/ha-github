@@ -28,6 +28,7 @@ ACCOUNT_CACHES = (
     "archived",
     "viewer_login",
     "private_admin_snapshot",
+    "private_extra_metrics",
     "admin_issue_board",
 )
 TOKEN_SEEN = "token_seen"  # a digest of the token the caches were filled with, never the token itself

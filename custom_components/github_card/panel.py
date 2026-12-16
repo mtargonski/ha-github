@@ -84,6 +84,7 @@ from .issue_notifications import NOTIFY_SCHEMA
 from .issue_labels import async_issue_label_catalog
 from .items import async_items, async_mine, async_owned_todo, async_repo_items, current_items, current_todo
 from .owned import async_owned, current_owned
+from .private_metrics import async_enrich_private_metrics
 from .private_repositories import async_private_items, async_private_snapshot, async_private_mine, merge_owned, merge_todo, merge_mine, global_counts, pat_token
 from .repositories import async_add_repository, async_apply, async_overview, github_entry
 from .settings import PROTECT, RULESETS_FROM, config_entry, hide_toolbar, settings
@@ -128,6 +129,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         _ws_create_repo,
         _ws_settings,
         _ws_update_settings,
+        _ws_workflow_action,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -285,6 +287,8 @@ async def _ws_owned(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     token = pat_token(hass)
     if token:
         private = await async_private_snapshot(hass, token, refresh=True) if msg["refresh"] else await async_private_snapshot(hass, token)
+        if not (public.login and private.login and public.login.casefold() != private.login.casefold()):
+            private = await async_enrich_private_metrics(hass, token, private, msg["refresh"])
         connection.send_result(msg["id"], merge_owned(public, private))
     else:
         connection.send_result(msg["id"], {**public.as_dict(), "global_counts": global_counts(public.repositories, bool(public.error))})
@@ -497,7 +501,7 @@ async def _ws_create_repo(hass: HomeAssistant, connection: websocket_api.ActiveC
 @websocket_api.async_response
 async def _ws_settings(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     poller = hass.data.get(DOMAIN, {}).get("workflow_poller")
-    connection.send_result(msg["id"], {"settings": settings(config_entry(hass)), "workflow_status": poller.last_result if poller else "disabled"})
+    connection.send_result(msg["id"], {"settings": settings(config_entry(hass)), "workflow_status": poller.last_result if poller else "disabled", "workflow_diagnostics": poller.diagnostics() if poller else {}})
 
 
 @websocket_api.websocket_command(
@@ -547,4 +551,20 @@ async def _ws_update_settings(hass: HomeAssistant, connection: websocket_api.Act
             frontend.async_remove_panel(hass, PANEL_PATH)
             await _async_register_sidebar(hass)
     poller = hass.data.get(DOMAIN, {}).get("workflow_poller")
-    connection.send_result(msg["id"], {"ok": True, "settings": updated, "workflow_status": poller.last_result if poller else "disabled"})
+    connection.send_result(msg["id"], {"ok": True, "settings": updated, "workflow_status": poller.last_result if poller else "disabled", "workflow_diagnostics": poller.diagnostics() if poller else {}})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/workflow_action",
+    vol.Required("action"): vol.In(("scan", "test")),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_workflow_action(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    poller = hass.data.get(DOMAIN, {}).get("workflow_poller")
+    if not poller:
+        connection.send_result(msg["id"], {"result": "disabled", "workflow_diagnostics": {}})
+        return
+    result = await poller.async_action(msg["action"])
+    connection.send_result(msg["id"], {"result": result, "workflow_status": poller.last_result,
+                                      "workflow_diagnostics": poller.diagnostics()})

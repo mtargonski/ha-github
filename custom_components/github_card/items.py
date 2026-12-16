@@ -118,8 +118,9 @@ async def _graphql(session: aiohttp.ClientSession, token: str, query: str) -> di
         json={"query": query},
         headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
         timeout=aiohttp.ClientTimeout(total=30),
+        allow_redirects=False,
     ) as resp:
-        if resp.status in (401, 403):
+        if resp.status in (401, 403, 429):
             return f"http_{resp.status}"
         resp.raise_for_status()
         return await resp.json()
@@ -183,6 +184,8 @@ async def async_items(hass: HomeAssistant, refresh: bool = False) -> Items:
             totals.update(t)
     except (aiohttp.ClientError, TimeoutError, ValueError, KeyError) as err:
         return Items(error=type(err).__name__)
+    if access_token(hass, github_entry(hass)) != token:
+        return Items(error="account_changed")
     items = Items(sorted(issues, key=_newest, reverse=True), sorted(pulls, key=_newest, reverse=True), totals, now)
     cache["items"] = (repos, items)
     return items
@@ -204,6 +207,8 @@ def current_items(hass: HomeAssistant) -> Items:
     repos = _followed_repos(hass)
     if repos is None:
         return Items(error="github_not_configured")
+    if not access_token(hass, github_entry(hass)):
+        return Items(error="no_token")
     cached = hass.data.get(DOMAIN, {}).get("items")
     if cached and cached[0] == repos:
         return cached[1]
@@ -283,6 +288,8 @@ async def async_mine(hass: HomeAssistant, refresh: bool = False) -> Mine:
     nodes = (data.get("search") or {}).get("nodes") or []
     pulls = sorted((_mine_item(n) for n in nodes if n), key=_newest, reverse=True)
     viewer = (data.get("viewer") or {}).get("login")
+    if access_token(hass, github_entry(hass)) != token:
+        return Mine(error="account_changed")
     mine = Mine(pulls, viewer, now)
     cache["mine"] = mine
     return mine
@@ -398,6 +405,8 @@ async def async_owned_todo(hass: HomeAssistant, refresh: bool = False) -> Items:
         "issues": int((data.get("issues") or {}).get("issueCount") or len(issues)),
         "pulls": int((data.get("pulls") or {}).get("issueCount") or len(pulls)),
     }
+    if access_token(hass, github_entry(hass)) != token:
+        return Items(error="account_changed")
     items = cache[TODO_CACHE] = Items(issues, pulls, {owner: counts}, time.time())
     return items
 
@@ -422,6 +431,8 @@ async def _more_todo_issues(hass: HomeAssistant, token: str, owner: str, data: d
 
 def current_todo(hass: HomeAssistant) -> Items | None:
     """To handle in My repositories as last fetched, without querying GitHub (None before the first fetch)."""
+    if not access_token(hass, github_entry(hass)):
+        return None
     return hass.data.get(DOMAIN, {}).get(TODO_CACHE)
 
 
@@ -450,5 +461,7 @@ async def async_repo_items(hass: HomeAssistant, repo: str, refresh: bool = False
     if not data.get("r0"):
         return Items(error=_graphql_error(body, "not_found"))
     issues, pulls, totals = parse(data)
+    if access_token(hass, github_entry(hass)) != token:
+        return Items(error="account_changed")
     items = cache[key] = Items(issues, pulls, totals, time.time())
     return items

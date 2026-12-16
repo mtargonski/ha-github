@@ -49,7 +49,7 @@ QUERY = (
 query($endCursor: String) {
   viewer {
     login
-    repositories(first: 50, after: $endCursor, ownerAffiliations: OWNER, orderBy: {field: NAME, direction: ASC}) {
+    repositories(first: 50, after: $endCursor, ownerAffiliations: OWNER, privacy: PUBLIC, orderBy: {field: NAME, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
         nameWithOwner url description isPrivate isFork isArchived pushedAt
@@ -223,7 +223,7 @@ def parse(pages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str | None
         repos += [
             repository(node)
             for node in (viewer.get("repositories") or {}).get("nodes") or []
-            if node and node.get("nameWithOwner")
+            if node and node.get("nameWithOwner") and node.get("isPrivate") is False
         ]
     repos.sort(key=lambda r: r["name"].casefold())
     return repos, login
@@ -381,6 +381,8 @@ async def async_owned(hass: HomeAssistant, refresh: bool = False) -> Owned:
 
 def current_owned(hass: HomeAssistant) -> Owned | None:
     """The last fetched list, without querying GitHub (None before the first fetch)."""
+    if _token(hass)[1]:
+        return None
     return hass.data.get(DOMAIN, {}).get(CACHE)
 
 

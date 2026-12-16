@@ -605,3 +605,14 @@ async def test_owned_cache_stays_complete_during_refresh(hass, github, aioclient
     result = await owned.async_owned(hass, refresh=True)
     assert owned.current_owned(hass) is result
     assert sum(r["stats"]["downloads_total"] for r in result.repositories) == 193
+
+
+def test_public_owned_parser_does_not_expose_private_repositories():
+    from custom_components.github_card.owned import parse
+    rows, login = parse([{"viewer": {"login": "owner", "repositories": {"nodes": [
+        {"nameWithOwner": "owner/public", "isPrivate": False},
+        {"nameWithOwner": "owner/private", "isPrivate": True},
+        {"nameWithOwner": "owner/unknown"},
+    ]}}}])
+    assert login == "owner"
+    assert [row["name"] for row in rows] == ["owner/public"]

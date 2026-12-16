@@ -47,6 +47,26 @@ class GitHubPanelSettings {
       </div>`;
   }
 
+  async _workflowAction(action) {
+    if (this._workflowBusy || this._changed() || this._hass?.user?.is_admin !== true) return;
+    const hass = this._hass;
+    this._workflowBusy = true;
+    this._workflowActionResult = "";
+    this._renderSettings();
+    try {
+      const response = await hass.callWS({type:"github_card/workflow_action", action});
+      if (this._hass?.user?.id !== hass.user.id || this._hass?.user?.is_admin !== true) return;
+      this._workflowDiagnostics = response.workflow_diagnostics;
+      this._workflowStatus = response.workflow_status;
+      this._workflowActionResult = response.result || "unknown";
+    } catch {
+      this._workflowActionResult = "request_failed";
+    } finally {
+      this._workflowBusy = false;
+      if (this._tab === "settings") this._renderSettings();
+    }
+  }
+
   _workflowSettingsHtml() {
     const esc = githubPanelEsc;
     const pl = this._lang() === "pl";
@@ -56,6 +76,14 @@ class GitHubPanelSettings {
     const targets = Object.keys(this._hass?.services?.notify || {}).filter(name => /^mobile_app_[a-z0-9_]+$/.test(name)).map(name=>"notify."+name).sort();
     const statuses = {disabled:text("Disabled","Wyłączone"),baseline:text("Initial baseline saved","Zapisano stan początkowy"),ok:text("Last scan successful","Ostatni odczyt poprawny"),recipient_unavailable:text("Recipient unavailable","Odbiorca niedostępny"),delivery_failed:text("Delivery failed","Błąd wysyłki"),rate_limit:text("API limit – backoff","Limit API – wstrzymano odczyt")};
     const status = this._workflowStatus || "disabled";
+    const diag = this._workflowDiagnostics || {};
+    const date = value => typeof value === "number" && Number.isFinite(value) ? new Date(value*1000).toLocaleString(pl?"pl-PL":"en-US") : "—";
+    const descriptions = {...statuses,accepted:text("HA accepted the action","HA przyjął akcję"),busy:text("Scan in progress","Odczyt w toku"),cooldown:text("Please respect the 30-second cooldown","Limit ponowienia: 30 s"),backoff:text("API backoff active","Aktywna przerwa API"),no_recipient:text("No mobile recipient","Brak odbiorcy"),request_failed:text("Request failed","Błąd żądania"),storage_failed:text("Baseline storage failed","Błąd zapisu stanu")};
+    const delivery = value => value ? date(value.at)+" · "+(descriptions[value.result]||value.result)+" · "+text("accepted","przyjęte")+": "+value.accepted+", "+text("failed","błędy")+": "+value.failed : "—";
+    const metrics = [[text("Last scan","Ostatni odczyt"),date(diag.last_scan_at)],[text("Last successful scan","Ostatni poprawny odczyt"),date(diag.last_success_at)],[text("Next scan (estimate)","Następny odczyt (szacunek)"),date(diag.next_scan_estimate)],[text("API backoff until","Przerwa API do"),date(diag.backoff_until)],[text("Monitored issues","Monitorowane zgłoszenia"),diag.issue_count??"—"],[text("Changes in last successful scan","Zmiany w ostatnim poprawnym odczycie"),diag.issue_count==null?"—":Object.values(diag.changes||{}).reduce((a,b)=>a+Number(b||0),0)],[text("Last notification","Ostatnia wysyłka"),delivery(diag.delivery)],[text("Last test","Ostatni test"),delivery(diag.test_delivery)]];
+    const blocked = this._workflowBusy || diag.busy || this._changed() || !this._settings?.issue_notify_enabled;
+    const buttons = `<div class="seg"><button data-workflow-action="scan"${blocked?" disabled":""}>${esc(text("Scan now","Sprawdź teraz"))}</button><button data-workflow-action="test"${blocked||!this._settings?.issue_notify_targets?" disabled":""}>${esc(text("Send test notification","Wyślij powiadomienie testowe"))}</button></div>`;
+    const diagnostics = `<div class="pb-filters">${metrics.map(([label,value])=>`<div class="pb-filter"><span>${esc(label)}</span><strong>${esc(String(value))}</strong></div>`).join("")}</div>${buttons}<small class="note">${esc(text("Save settings before running a test. Acceptance by HA does not prove phone delivery.","Zapisz ustawienia przed testem. Przyjęcie akcji przez HA nie potwierdza odbioru na telefonie."))}</small>${this._workflowActionResult?`<p role="status">${esc(descriptions[this._workflowActionResult]||this._workflowActionResult)}</p>`:""}`;
     const saveError = this._workflowSaveError ? `<p class="note warn" role="alert">${esc(text("Settings not saved. Check exact repository names, recipients, prefix and scan interval.","Nie zapisano ustawień. Sprawdź nazwy repozytoriów, odbiorców, prefiks i odstęp odczytu."))}</p>` : "";
     return `<div class="card list" data-issue-workflow>
       <div class="lhead"><h2 class="lname">${esc(text("Issue workflow notifications","Powiadomienia o zadaniach"))}</h2></div>
@@ -68,7 +96,7 @@ class GitHubPanelSettings {
       ${targets.length?`<small class="note">${esc(text("Available recipients: ","Dostępni odbiorcy: ")+targets.join(", "))}</small>`:""}
       <div class="rows">${toggle("issue_notify_new",text("New issues","Nowe zgłoszenia"))}${toggle("issue_notify_closed",text("Completed issues (done or closed)","Zakończone zadania (done lub zamknięte)"))}${toggle("issue_notify_events",text("Emit aggregate HA events","Emituj zbiorcze zdarzenia HA"))}</div>
       <p class="note">${esc(text("Explicit recipients only. Push messages and events contain counts, not private titles or links. First scan is silent. Changes between scans can be missed. Monitoring needs at least one repository and a recipient or events.","Tylko jawnie wskazani odbiorcy. Push i zdarzenia zawierają liczniki, bez prywatnych tytułów i linków. Pierwszy odczyt jest cichy. Zmiany między odczytami mogą zostać pominięte. Wymagane repozytorium i odbiorca lub zdarzenia."))}</p>
-      <p class="note" role="status">${esc(text("Monitoring: ","Monitorowanie: ")+(statuses[status] || status))}</p>${saveError}
+      <p class="note" role="status">${esc(text("Monitoring: ","Monitorowanie: ")+(statuses[status] || status))}</p>${saveError}${diagnostics}
       </div>`;
   }
 
@@ -139,6 +167,7 @@ class GitHubPanelSettings {
         const now = this._changed();
         const save = host.querySelector("[data-action=save]");
         if (save) save.disabled = !now;
+        for (const button of host.querySelectorAll("[data-workflow-action]")) button.disabled = now || this._workflowBusy || this._workflowDiagnostics?.busy || !this._settings?.issue_notify_enabled || (button.dataset.workflowAction==="test" && !this._settings?.issue_notify_targets);
         const note = host.querySelector(".savebar .note");
         if (note) {
           note.className = `note ${now ? "warn" : ""}`;
@@ -192,6 +221,7 @@ class GitHubPanelSettings {
       this._ghChecking = false;
       this._renderSettings();
     });
+    for (const button of host.querySelectorAll("[data-workflow-action]")) button.addEventListener("click", () => this._workflowAction(button.dataset.workflowAction));
     host.querySelector("[data-action=save]")?.addEventListener("click", () => this._save());
     host.querySelector("[data-action=revert]")?.addEventListener("click", () => {
       this._draft = {};
@@ -227,6 +257,7 @@ class GitHubPanelSettings {
       if (res.ok) {
         this._settings = res.settings;
         this._workflowStatus = res.workflow_status;
+        this._workflowDiagnostics = res.workflow_diagnostics;
         this._draft = {};
         this._saved = true;
         this._syncBare();
