@@ -2,6 +2,8 @@
 
 > **Development fork maintained by [mtargonski](https://github.com/mtargonski).** Original project: [juju35/ha-github](https://github.com/juju35/ha-github), by Julien (juju35). This fork is intended for local development and testing; proposed changes will be submitted upstream after validation. Original documentation and credits are retained below.
 
+**Fork Issues Board:** groups open issues by any label prefix (default `status`), with Board/Table/List and repository filters. The dashboard card accepts `status_prefix: status` and `group_by_status: true`. Optional repository PAT enables private repository access. No GitHub Projects token is required or supported.
+
 <!-- ha-marketplace:exclude-start -->
 [![Marketplace](https://img.shields.io/badge/Marketplace-Custom-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
 [![HACS Validation](https://github.com/juju35/ha-github/actions/workflows/hacs.yml/badge.svg)](https://github.com/juju35/ha-github/actions/workflows/hacs.yml)

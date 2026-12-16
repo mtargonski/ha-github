@@ -48,7 +48,7 @@ jobs:
         with:
           python-version: '3.14'
       - run: pip install -r requirements_test.txt
-      - run: python -m pytest -q tests/test_pat.py tests/test_init.py tests/test_items.py
+      - run: python -m pytest -q tests/test_pat.py tests/test_init.py tests/test_items.py tests/test_translations.py
       - name: Commit tested frontend on isolated build branch only
         run: |
           test "$(jq -r .version custom_components/github_card/manifest.json)" = "2.27.4-dev.8.2"

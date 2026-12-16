@@ -134,6 +134,8 @@ export class GitHubPanel extends HTMLElement {
     const head = !first && (Boolean(hass?.themes?.darkMode) !== Boolean(this._hass?.themes?.darkMode) || Date.now() - (this._headAt || 0) > 30000);
     this._hass = hass;
     if (identityChanged) {
+      this._boardPrefix = undefined;
+      this._boardPrefixError = false;
       this._clearIssueBoard();
       if (!first && this._tab === "issuesboard") this._loadIssueBoard();
     }
@@ -349,6 +351,7 @@ export class GitHubPanel extends HTMLElement {
     this._renderCreate();
     this._renderBranches();
     this._renderOwned();
+    if (this._tab === "issuesboard") this._renderIssueBoard();
   }
 
   // ── Tabs ──

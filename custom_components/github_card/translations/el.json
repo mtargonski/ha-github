@@ -4,10 +4,23 @@
       "user": {
         "title": "GitHub Card",
         "description": "Προσθέτει τον πίνακα GitHub στην πλαϊνή μπάρα (μόνο διαχειριστές), για να παρακολουθείτε τα αποθετήριά σας στην ενσωμάτωση GitHub, και τις κάρτες GitHub στους πίνακες ελέγχου σας."
+      },
+      "reconfigure": {
+        "title": "GitHub authentication",
+        "description": "Leave the token blank to preserve the stored repository PAT. Use a fine-grained token with read access to selected repositories.",
+        "data": {
+          "personal_access_token": "Personal access token",
+          "remove_pat": "Remove repository token"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "Το GitHub Card έχει ήδη ρυθμιστεί."
+      "single_instance_allowed": "Το GitHub Card έχει ήδη ρυθμιστεί.",
+      "reconfigure_successful": "Configuration saved."
+    },
+    "error": {
+      "invalid_token": "Invalid token or access denied.",
+      "cannot_connect": "Cannot connect to GitHub."
     }
   },
   "services": {

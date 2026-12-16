@@ -3,8 +3,8 @@ import { GitHubPanel } from "./panel.js";
 
 
 const BOARD_COPY = {
- en: {board:"Board",table:"Table",list:"List",search:"Search issues",status:"Group",prefix:"Label prefix",priority:"Priority",repo:"Repository",label:"Label",all:"All",issue:"Issue",unassigned:"No matching label",conflict:"Conflicting labels",empty:"No matching issues",unavailable:"Could not load issues.",denied:"Administrator access required.",limited:"Some results may be missing (API limits or access).",refresh:"Refresh",clear:"Clear filters",title:"Issues Board"},
- pl: {board:"Tablica",table:"Tabela",list:"Lista",search:"Szukaj zgłoszeń",status:"Grupa",prefix:"Prefiks etykiety",priority:"Priorytet",repo:"Repozytorium",label:"Etykieta",all:"Wszystkie",issue:"Zgłoszenie",unassigned:"Bez pasującej etykiety",conflict:"Sprzeczne etykiety",empty:"Brak pasujących zgłoszeń",unavailable:"Nie udało się pobrać zgłoszeń.",denied:"Wymagany dostęp administratora.",limited:"Część wyników może być niedostępna (limity API lub uprawnienia).",refresh:"Odśwież",clear:"Wyczyść filtry",title:"Issues Board"}
+ en: {board:"Board",table:"Table",list:"List",search:"Search issues",status:"Group",prefix:"Label prefix",priority:"Priority",saveError:"Could not save prefix.",repo:"Repository",label:"Label",all:"All",issue:"Issue",unassigned:"No matching label",conflict:"Conflicting labels",empty:"No matching issues",unavailable:"Could not load issues.",denied:"Administrator access required.",limited:"Some results may be missing (API limits or access).",refresh:"Refresh",clear:"Clear filters",title:"Issues Board"},
+ pl: {board:"Tablica",table:"Tabela",list:"Lista",search:"Szukaj zgłoszeń",status:"Grupa",prefix:"Prefiks etykiety",priority:"Priorytet",saveError:"Nie udało się zapisać prefiksu.",repo:"Repozytorium",label:"Etykieta",all:"Wszystkie",issue:"Zgłoszenie",unassigned:"Bez pasującej etykiety",conflict:"Sprzeczne etykiety",empty:"Brak pasujących zgłoszeń",unavailable:"Nie udało się pobrać zgłoszeń.",denied:"Wymagany dostęp administratora.",limited:"Część wyników może być niedostępna (limity API lub uprawnienia).",refresh:"Odśwież",clear:"Wyczyść filtry",title:"Issues Board"}
 };
 const boardValue = (row, key) => labelGroup(row, key);
 const boardLabels = (row) => (Array.isArray(row.labels) ? row.labels : []).map((label) => String(label?.name || "")).filter(Boolean);
@@ -35,6 +35,27 @@ export function issueBoardFilter(rows, filters = {}, prefix = "status") {
 }
 
 class GitHubPanelIssuesBoard {
+  async _saveBoardPrefix(value) {
+    if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard") return;
+    const prefix = normalizePrefix(value);
+    const hass = this._hass;
+    const identity = hass.user.id;
+    this._boardPrefix = prefix;
+    this._boardPrefixError = false;
+    this._issueBoardFilters = {};
+    this._renderIssueBoard();
+    try {
+      const result = await hass.callWS({type:"github_card/update_settings", issue_board_prefix:prefix});
+      if (!result?.ok) throw new Error("not_saved");
+      if (this._hass?.user?.id !== identity || this._hass?.user?.is_admin !== true) return;
+      this._settings = result.settings;
+    } catch {
+      if (this._hass?.user?.id !== identity || this._hass?.user?.is_admin !== true) return;
+      this._boardPrefixError = true;
+    }
+    if (this._tab === "issuesboard") this._renderIssueBoard();
+  }
+
   _clearIssueBoard() {
     this._issueBoardSeq = (this._issueBoardSeq || 0) + 1;
     this._issueBoard = null;
@@ -71,7 +92,7 @@ class GitHubPanelIssuesBoard {
     if (!admin) { host.innerHTML = `<div class="card cbody">${esc(s.denied)}</div>`; return; }
     if (this._issueBoardBusy || !data) { host.innerHTML = `<div class="card cbody">${esc(this._t("loading"))}</div>`; return; }
     const filters = this._issueBoardFilters ||= {};
-    const prefix = normalizePrefix(this._boardPrefix);
+    const prefix = normalizePrefix(this._boardPrefix ?? this._settings?.issue_board_prefix);
     const groupName = value => value === "__label_conflict__" ? s.conflict : value || s.unassigned;
     const all = (!data.error && Array.isArray(data.issues) ? data.issues : []).filter((row) => row && (!row.state || row.state === "OPEN") && boardIssueName.test(row.repo || "") && Number.isSafeInteger(row.number) && row.number > 0);
     const mode = ["table", "list"].includes(this._issueBoardMode) ? this._issueBoardMode : "board";
@@ -93,7 +114,7 @@ class GitHubPanelIssuesBoard {
       <label class="pb-filter"><span>${esc(s.prefix)}</span><input data-pb-prefix value="${esc(prefix)}" maxlength="40"></label>${option("repo", s.repo)}${option("status", s.status)}${option("priority", s.priority)}${option("label", s.label)}
       <button class="act quiet" data-pb-clear>${esc(s.clear)}</button></div>
       <div class="pb-modes"><button class="act quiet" data-pb-mode="board" aria-pressed="${mode === "board"}">${esc(s.board)}</button><button class="act quiet" data-pb-mode="table" aria-pressed="${mode === "table"}">${esc(s.table)}</button><button class="act quiet" data-pb-mode="list" aria-pressed="${mode === "list"}">${esc(s.list)}</button></div>` : ""}
-      ${data.warning || data.truncated || Number(data.total) > all.length ? `<p class="note">${esc(s.limited)}</p>` : ""}</div>`;
+      ${this._boardPrefixError ? `<p role="status" class="note">${esc(s.saveError)}</p>` : ""}${data.warning || data.truncated || Number(data.total) > all.length ? `<p class="note">${esc(s.limited)}</p>` : ""}</div>`;
     const link = (row) => "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
     const labels = (row) => boardLabels(row).map((label) => `<span class="pb-tag">${esc(label)}</span>`).join("");
     const tile = (row) => `<a class="pb-item" href="${esc(link(row))}" target="_blank" rel="noopener noreferrer"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number} · ${esc(groupName(boardValue(row, prefix)))}</small><div class="pb-tags">${labels(row)}</div></a>`;
@@ -106,7 +127,7 @@ class GitHubPanelIssuesBoard {
     const list = `<div class="card cbody pb-list">${rows.map(tile).join("")}</div>`;
     const table = `<div class="card pb-table"><table><thead><tr>${[s.issue, s.status, s.priority, s.label].map((title) => `<th>${esc(title)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr><td><a href="${esc(link(row))}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${esc(row.repo)} #${row.number}</small></td><td>${esc(groupName(boardValue(row, prefix)))}</td><td>${esc(boardValue(row, "priority") || "—")}</td><td><div class="pb-tags">${labels(row)}</div></td></tr>`).join("")}</tbody></table></div>`;
     host.innerHTML = header + (data.error ? `<div class="card cbody">${esc(s.unavailable)} (${esc(data.error)})</div>` : (rows.length || (mode === "board" && statuses.length) ? (mode === "board" ? board : mode === "list" ? list : table) : `<div class="card cbody">${esc(s.empty)}</div>`));
-    host.querySelector("[data-pb-prefix]")?.addEventListener("change", (event) => { this._boardPrefix = normalizePrefix(event.target.value); this._issueBoardFilters = {}; this._renderIssueBoard(); });
+    host.querySelector("[data-pb-prefix]")?.addEventListener("change", (event) => this._saveBoardPrefix(event.target.value));
     host.querySelector("[data-pb-refresh]")?.addEventListener("click", () => this._loadIssueBoard());
     host.querySelector("[data-pb-clear]")?.addEventListener("click", () => { this._issueBoardFilters = {}; this._renderIssueBoard(); });
     for (const control of host.querySelectorAll?.("[data-pb-filter]") || []) control.addEventListener("change", () => { filters[control.dataset.pbFilter] = control.value; this._renderIssueBoard(); });

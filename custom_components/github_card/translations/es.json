@@ -4,10 +4,23 @@
       "user": {
         "title": "GitHub Card",
         "description": "Añade el panel GitHub a la barra lateral (solo administradores), para seguir tus repositorios en la integración GitHub, y las tarjetas GitHub a tus paneles."
+      },
+      "reconfigure": {
+        "title": "GitHub authentication",
+        "description": "Leave the token blank to preserve the stored repository PAT. Use a fine-grained token with read access to selected repositories.",
+        "data": {
+          "personal_access_token": "Personal access token",
+          "remove_pat": "Remove repository token"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "GitHub Card ya está configurado."
+      "single_instance_allowed": "GitHub Card ya está configurado.",
+      "reconfigure_successful": "Configuration saved."
+    },
+    "error": {
+      "invalid_token": "Invalid token or access denied.",
+      "cannot_connect": "Cannot connect to GitHub."
     }
   },
   "services": {

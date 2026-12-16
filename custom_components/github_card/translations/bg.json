@@ -4,10 +4,23 @@
       "user": {
         "title": "GitHub Card",
         "description": "Добавя панела GitHub в страничната лента (само администратори), за следене на хранилищата ви в интеграцията GitHub, и картите GitHub към таблата ви."
+      },
+      "reconfigure": {
+        "title": "GitHub authentication",
+        "description": "Leave the token blank to preserve the stored repository PAT. Use a fine-grained token with read access to selected repositories.",
+        "data": {
+          "personal_access_token": "Personal access token",
+          "remove_pat": "Remove repository token"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "GitHub Card вече е настроен."
+      "single_instance_allowed": "GitHub Card вече е настроен.",
+      "reconfigure_successful": "Configuration saved."
+    },
+    "error": {
+      "invalid_token": "Invalid token or access denied.",
+      "cannot_connect": "Cannot connect to GitHub."
     }
   },
   "services": {

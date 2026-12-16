@@ -7,7 +7,7 @@
       },
       "reconfigure": {
         "title": "GitHub authentication",
-        "description": "Blank token fields preserve stored credentials. Projects: classic PAT with read:project (or project). Additional scopes are accepted; repo may be needed to identify private issues and grants broad access. The integration uses read-only Projects queries. Enter the project number from its GitHub URL.",
+        "description": "Leave the token blank to preserve the stored repository PAT. Use a fine-grained token with read access to selected repositories.",
         "data": {
           "personal_access_token": "Personal access token",
           "remove_pat": "Remove repository token"

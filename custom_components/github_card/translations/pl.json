@@ -7,7 +7,7 @@
       },
       "reconfigure": {
         "title": "Uwierzytelnianie GitHub",
-        "description": "Puste pola tokenów zachowują zapisane wartości. Projects: Classic PAT z read:project (lub project). Dodatkowe uprawnienia są akceptowane; repo może być potrzebne do identyfikacji prywatnych zgłoszeń i daje szeroki dostęp. Integracja odczytuje Projects bez zapisu. Podaj numer projektu z adresu GitHub.",
+        "description": "Pozostaw pole puste, aby zachować zapisany token repozytoriów. Użyj tokena fine-grained z dostępem do odczytu wybranych repozytoriów.",
         "data": {
           "personal_access_token": "Token dostępu osobistego",
           "remove_pat": "Usuń token repozytoriów"

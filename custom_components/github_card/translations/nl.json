@@ -4,10 +4,23 @@
       "user": {
         "title": "GitHub Card",
         "description": "Voegt het GitHub-paneel toe aan de zijbalk (alleen beheerders), om je repositories te volgen in de GitHub-integratie, en de GitHub-kaarten aan je dashboards."
+      },
+      "reconfigure": {
+        "title": "GitHub authentication",
+        "description": "Leave the token blank to preserve the stored repository PAT. Use a fine-grained token with read access to selected repositories.",
+        "data": {
+          "personal_access_token": "Personal access token",
+          "remove_pat": "Remove repository token"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "GitHub Card is al ingesteld."
+      "single_instance_allowed": "GitHub Card is al ingesteld.",
+      "reconfigure_successful": "Configuration saved."
+    },
+    "error": {
+      "invalid_token": "Invalid token or access denied.",
+      "cannot_connect": "Cannot connect to GitHub."
     }
   },
   "services": {

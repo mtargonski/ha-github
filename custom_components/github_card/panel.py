@@ -45,6 +45,7 @@ from .branches import MAX_DELETE, async_branches, async_delete
 from .const import (
     CONF_BRANCH_AGE_DAYS,
     CONF_FILTER,
+    CONF_ISSUE_BOARD_PREFIX,
     CONF_HIDE_TOOLBAR,
     CONF_IGNORE_ARCHIVED,
     CONF_NOTIFY_ISSUES,
@@ -475,6 +476,7 @@ async def _ws_settings(hass: HomeAssistant, connection: websocket_api.ActiveConn
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/update_settings",
+        vol.Optional(CONF_ISSUE_BOARD_PREFIX): vol.All(str, vol.Match(r"^[a-z0-9][a-z0-9_.-]{0,39}$")),
         vol.Optional(CONF_FILTER): vol.All(str, vol.Length(max=MAX_FILTER_LENGTH)),
         vol.Optional(CONF_SUGGEST_STARRED): bool,
         vol.Optional(CONF_IGNORE_ARCHIVED): bool,

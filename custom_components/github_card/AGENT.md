@@ -5,7 +5,7 @@ Home Assistant custom integration (domain `github_card`, repository juju35/ha-gi
 integration: an admin sidebar panel to follow repositories and read their open issues / pull requests (and the viewer's own
 open pull requests across every repository), the bundled Lovelace cards (`github-card`, `github-mini-card`), and
 optional notifications of new issues / pull requests.
-It has no token of its own and creates no entity.
+Optional repository PAT for authorized private repositories; no Projects API or separate Classic PAT. No entity is created. Issues Board and dashboard card group by a configurable label prefix; board prefix is saved in entry options. Keep private data admin-only and never store private rows in browser storage.
 
 ## Architecture
 ```

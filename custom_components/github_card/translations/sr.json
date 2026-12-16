@@ -4,10 +4,23 @@
       "user": {
         "title": "GitHub Card",
         "description": "Додаје панел GitHub у бочну траку (само администратори), за праћење ваших репозиторијума у интеграцији GitHub, и картице GitHub на ваше контролне табле."
+      },
+      "reconfigure": {
+        "title": "GitHub authentication",
+        "description": "Leave the token blank to preserve the stored repository PAT. Use a fine-grained token with read access to selected repositories.",
+        "data": {
+          "personal_access_token": "Personal access token",
+          "remove_pat": "Remove repository token"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "GitHub Card је већ подешен."
+      "single_instance_allowed": "GitHub Card је већ подешен.",
+      "reconfigure_successful": "Configuration saved."
+    },
+    "error": {
+      "invalid_token": "Invalid token or access denied.",
+      "cannot_connect": "Cannot connect to GitHub."
     }
   },
   "services": {
