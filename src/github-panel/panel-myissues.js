@@ -24,20 +24,30 @@ class GitHubPanelMyIssues {
       host.innerHTML = top(null, this._t("loading"), "");
       return;
     }
-    const issues = this._myIssues();
-    const notes = t.error ? `<div class="note bad" role="status">${esc(this._t("items_error", { error: t.error }))}</div>` : "";
+    const all = this._myIssues();
+    const repos = [...new Set(all.map((issue) => issue.repo))].sort((a, b) => a.localeCompare(b));
+    if (this._myIssuesRepo && !repos.includes(this._myIssuesRepo)) this._myIssuesRepo = "";
+    const issues = this._myIssuesRepo ? all.filter((issue) => issue.repo === this._myIssuesRepo) : all;
+    const errors = [...new Set([t.error, t.oauth_error, t.pat_error && `PAT: ${t.pat_error}`].filter(Boolean))];
+    const notes = errors.map((error) => `<div class="note bad" role="status">${esc(this._t("items_error", { error }))}</div>`).join("")
+      + (t.pat_truncated ? `<div class="note" role="status">${esc(this._t("pat_list_limit"))}</div>` : "");
+    const filters = repos.length > 1 ? `<label class="search"><select data-myissues-repo aria-label="${esc(this._t("pat_filter_repo"))}"><option value="">${esc(this._t("pat_all_repos"))}</option>${repos.map((repo) => `<option value="${esc(repo)}"${repo === this._myIssuesRepo ? " selected" : ""}>${esc(repo)}</option>`).join("")}</select></label>` : "";
     const copy = issues.length
       ? `<button class="act quiet" data-action="copy-myissues">${githubPanelIcon("copy")}${esc(this._t("copy_links"))}</button>`
       : "";
     host.innerHTML = `
       ${top({ tone: t.error ? "bad" : issues.length ? "" : "muted", text: this._t("open_n", { n: issues.length }) }, this._fetchedLine(t),
-        `<div class="chips"><span class="grow"></span><button class="act quiet" data-action="myissues-refresh">${githubPanelIcon("refresh")}${esc(this._t("refresh"))}</button></div>${notes}`)}
+        `<div class="chips">${filters}<span class="grow"></span><button class="act quiet" data-action="myissues-refresh">${githubPanelIcon("refresh")}${esc(this._t("refresh"))}</button></div>${notes}`)}
       <div class="card list">
         <div class="lhead"><h2 class="lname">${esc(this._t("open_n", { n: issues.length }))}</h2><span class="grow"></span>${copy}</div>
         <div class="rows">${issues.length ? issues.map((i) => this._itemHtml(i, "issues")).join("") : `<div class="note">${esc(this._t("no_myissues"))}</div>`}</div>
       </div>`;
     host.querySelector("[data-action=myissues-refresh]")?.addEventListener("click", () => this._loadOwnedTodo(true));
-    host.querySelector("[data-action=copy-myissues]")?.addEventListener("click", (ev) => this._copyLinks(this._myIssues(), ev.currentTarget));
+    host.querySelector("[data-myissues-repo]")?.addEventListener("change", (ev) => {
+      this._myIssuesRepo = ev.target.value;
+      this._renderMyIssues();
+    });
+    host.querySelector("[data-action=copy-myissues]")?.addEventListener("click", (ev) => this._copyLinks(issues, ev.currentTarget));
   }
 }
 
