@@ -34,3 +34,20 @@ Private notifications, private HA sensors, private Follow/unfollow, the consolid
 Private counters are fetched eagerly in batches of 10 repositories (up to 100). The My issues tab merges public and private open issues without duplicates and adds a repository selector. Other authors' private pull requests appear in To handle; own private pull requests remain a later enhancement. The administrator panel refreshes private data on the existing OAuth poll signal while open; there is no private background entity, notification or shared cache. Each private repository lists at most 50 recent issues and 50 PRs per request. Counts in My repositories are exact when the batch succeeds; aggregate tab badges may be a lower bound for truncated or overlapping results. Failed PAT requests do not remove public OAuth data. The sidebar global badge remains OAuth-only.
 
 PL: Liczniki prywatnych repozytoriów są pobierane od razu. Widok Moje zgłoszenia łączy zgłoszenia publiczne i prywatne, bez duplikatów, z filtrem repozytorium. Otwarte PR innych autorów trafiają do Do obsłużenia. Odświeżanie działa przy otwartym panelu administratora, w rytmie dotychczasowego pollera. Limit listy: 50 najnowszych zgłoszeń i 50 PR na repozytorium; liczniki repozytorium mogą pokazać pełne sumy. Token i jego uprawnienia pozostają bez zmian. Rollback do działającej wersji dev.1: commit 3742b0591da3871ee61a62e5d018367d96003e93 (backup HA przed aktualizacją).
+
+## Iteration 3 (2.27.4-dev.3): Lovelace Issues card
+
+Add a card through the visual picker (GitHub Issues Card) or use YAML:
+
+```yaml
+type: custom:github-issues-card
+title: Rozwój Smart Home
+repository: mtargonski/HomeSweetHome
+max_issues: 20
+refresh_minutes: 5
+show_labels: true
+```
+
+Leave repository empty to show all own open issues. Sort is newest update first; the UI caps the list at max_issues (1–100), the existing private API returns at most 50 per repository. The selected repository endpoint queries PAT first and falls back to OAuth for readable repositories. The card sends no token and only administrators may fetch issue data. It clears results on credential/config changes, disconnection, visibility loss or failed requests. The configured title and repository are dashboard configuration, not confidential storage; use an administrator-only dashboard if those names themselves are sensitive. Private issue content is never written to HA entities or browser storage. GitHub links open in a new tab; GitHub authentication remains separate.
+
+PL: Dodaj kartę GitHub Issues Card lub użyj YAML powyżej. Token pozostaje bez zmian. Najpierw wykonaj backup, zainstaluj sprawdzony build, zrestartuj HA i odśwież przeglądarkę. Sprawdź listę, etykiety, linki, ręczne odświeżanie i odmowę dostępu na koncie nieadministratora. Rollback: usuń kartę z dashboardu i przywróć działający dev.2 (commit 1727314f740715e6458e14668ce45343002b9371) z backupu. Nie usuwaj oficjalnej integracji GitHub.
