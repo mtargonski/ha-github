@@ -1105,3 +1105,41 @@ test("notification diagnostics show timestamps and distinguish tests from delive
   await p._workflowAction("scan");
   assert.equal(request,null);
 });
+
+
+test("Issues Board custom order, priority sort, area filter and explicit saved defaults",async()=>{
+  const p=panel();p._hass.language="pl";p._hass.user={is_admin:true,id:"admin"};p._tab="issuesboard";
+  const host={innerHTML:"",querySelector:()=>null,querySelectorAll:()=>[]};
+  p.shadowRoot.getElementById=id=>id==="issuesboard"?host:null;
+  p._settings={issue_board_mode:"board",issue_board_state:"OPEN",issue_board_order:"testing,backlog",issue_board_sort:"priority",issue_board_hide_empty:true,issue_board_show_labels:false};
+  let request;
+  p._hass.callWS=async msg=>{
+    request=msg;
+    if(msg.type==="github_card/update_settings")return {ok:true,settings:{...p._settings,...msg}};
+    return {total:4,label_catalog:{"owner/private":[{name:"status:ready"}]},issues:[
+      {repo:"owner/private",number:1,title:"LOW",state:"OPEN",labels:[{name:"status:backlog"},{name:"priority:low"},{name:"area:ha"}]},
+      {repo:"owner/private",number:2,title:"HIGH",state:"OPEN",labels:[{name:"status:backlog"},{name:"priority:high"},{name:"area:ha"}]},
+      {repo:"owner/private",number:3,title:"TESTING",state:"OPEN",labels:[{name:"status:testing"},{name:"area:ha"}]},
+      {repo:"owner/private",number:4,title:"DYNAMIC",state:"OPEN",labels:[{name:"status:custom"},{name:"area:other"}]}
+    ]};
+  };
+  await p._loadIssueBoard();
+  assert.equal(request.board_state,"OPEN");
+  assert.ok(host.innerHTML.indexOf("testing <span>1")<host.innerHTML.indexOf("backlog <span>2"));
+  assert.ok(host.innerHTML.indexOf("<strong>HIGH</strong>")<host.innerHTML.indexOf("<strong>LOW</strong>"));
+  assert.match(host.innerHTML,/custom <span>1/);
+  assert.doesNotMatch(host.innerHTML,/ready <span>0|class="pb-tag">/);
+  p._issueBoardFilters={area:"area:ha",search:""};
+  p._renderIssueBoard();
+  assert.doesNotMatch(host.innerHTML,/<strong>DYNAMIC<\/strong>/);
+  p._issueBoardMode="table";p._issueBoardState="CLOSED";
+  await p._saveBoardPreferences();
+  assert.equal(request.issue_board_mode,"table");
+  assert.equal(request.issue_board_state,"CLOSED");
+  assert.equal(request.issue_board_order,"testing,backlog");
+  assert.equal(request.issue_board_show_labels,false);
+  assert.equal(request.area,undefined);
+  assert.equal(request.repository,undefined);
+  assert.equal(request.search,undefined);
+  assert.equal(p._boardPrefsResult,"saved");
+});

@@ -74,6 +74,12 @@ async def test_config_flow_single_entry(hass):
         "issue_notify_events": False,
         "issue_board_prefix": "status",
         "issue_board_columns": "issue,status,priority,area,state,updated,labels",
+        "issue_board_mode": "board",
+        "issue_board_state": "ALL",
+        "issue_board_sort": "updated",
+        "issue_board_order": "",
+        "issue_board_hide_empty": False,
+        "issue_board_show_labels": True,
         "filter": "",
         "suggest_starred": True,
         "ignore_archived": False,
@@ -398,3 +404,23 @@ async def test_update_settings_drops_keys_of_older_versions(hass, hass_ws_client
     assert "include_starred" not in msg["result"]["settings"]
     await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/update_settings"})
     assert "include_starred" not in entry.options and entry.options["filter"] == "a/*"
+
+
+async def test_board_preferences_saved_and_validated_admin_only(hass, entry, hass_ws_client, hass_read_only_access_token):
+    await _setup(hass, entry)
+    payload = {"type": f"{DOMAIN}/update_settings", "issue_board_mode": "table",
+               "issue_board_state": "CLOSED", "issue_board_sort": "priority",
+               "issue_board_order": "testing,backlog", "issue_board_hide_empty": True,
+               "issue_board_show_labels": False}
+    msg = await _ws(hass, hass_ws_client, payload)
+    assert msg["success"]
+    assert entry.options["issue_board_mode"] == "table"
+    assert entry.options["issue_board_state"] == "CLOSED"
+    assert entry.options["issue_board_order"] == "testing,backlog"
+    assert entry.options["issue_board_show_labels"] is False
+    invalid = await _ws(hass, hass_ws_client, {**payload, "issue_board_mode": "unknown"})
+    assert not invalid["success"]
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    await client.send_json_auto_id({**payload, "issue_board_mode": "list"})
+    assert not (await client.receive_json())["success"]
+    assert entry.options["issue_board_mode"] == "table"

@@ -1,7 +1,7 @@
 """Constants for the GitHub Card integration."""
 
 DOMAIN = "github_card"
-VERSION = "2.27.4-dev.10"
+VERSION = "2.27.4-dev.11"
 
 # The core GitHub integration, whose repositories the panel follows and unfollows
 GITHUB_DOMAIN = "github"
@@ -106,6 +106,12 @@ DEFAULTS = {
     **ISSUE_NOTIFY_DEFAULTS,
     CONF_ISSUE_BOARD_PREFIX: "status",
     CONF_ISSUE_BOARD_COLUMNS: "issue,status,priority,area,state,updated,labels",
+    "issue_board_mode": "board",
+    "issue_board_state": "ALL",
+    "issue_board_sort": "updated",
+    "issue_board_order": "",
+    "issue_board_hide_empty": False,
+    "issue_board_show_labels": True,
     CONF_FILTER: "",
     CONF_SUGGEST_STARRED: True,
     CONF_IGNORE_ARCHIVED: False,

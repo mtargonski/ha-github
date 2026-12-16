@@ -134,10 +134,17 @@ export class GitHubPanel extends HTMLElement {
     const head = !first && (Boolean(hass?.themes?.darkMode) !== Boolean(this._hass?.themes?.darkMode) || Date.now() - (this._headAt || 0) > 30000);
     this._hass = hass;
     if (identityChanged) {
+      if (!first) this._settings = null;
+      this._boardPrefs = undefined;
+      this._boardPrefsResult = "";
+      this._boardPrefsBusy = false;
+      this._boardPrefsOpen = false;
+      this._issueBoardMode = undefined;
       this._boardPrefix = undefined;
       this._boardColumns = undefined;
       this._boardPrefixError = false;
       this._clearIssueBoard();
+      if (!first && hass?.user?.is_admin === true) this._loadSettings();
       if (!first && this._tab === "issuesboard") this._loadIssueBoard();
     }
     if (this._menu) this._menu.hass = hass;
@@ -341,12 +348,16 @@ export class GitHubPanel extends HTMLElement {
   }
 
   async _loadSettings() {
+    const hass = this._hass;
+    const current = () => this._hass?.user?.id === hass?.user?.id && this._hass?.user?.is_admin === hass?.user?.is_admin && this._hass?.connection === hass?.connection;
     try {
-      const response = await this._hass.callWS({ type: "github_card/settings" });
+      const response = await hass.callWS({ type: "github_card/settings" });
+      if (!current()) return;
       this._settings = response.settings;
       this._workflowStatus = response.workflow_status;
       this._workflowDiagnostics = response.workflow_diagnostics;
     } catch (_err) {
+      if (!current()) return;
       this._settings = this._settings || { filter: "", suggest_starred: true, ignore_archived: false, notify_issues: false, notify_pulls: false, notify_releases: false, refresh_minutes: 15 };
       this._loadFailed = true;
     }
@@ -355,7 +366,10 @@ export class GitHubPanel extends HTMLElement {
     this._renderCreate();
     this._renderBranches();
     this._renderOwned();
-    if (this._tab === "issuesboard") this._renderIssueBoard();
+    if (this._tab === "issuesboard") {
+      if (this._boardRequestedState && this._boardRequestedState !== this._boardPreferences().issue_board_state) this._loadIssueBoard();
+      else this._renderIssueBoard();
+    }
   }
 
   // ── Tabs ──

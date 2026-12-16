@@ -170,3 +170,18 @@ test("grouped tables share configured columns and hide empty optional fields", a
   assert.match(headers[0],/<th>Status<\/th><th>Zgłoszenie<\/th><th>iteration<\/th><th>Priorytet<\/th>/);
   assert.doesNotMatch(headers[0],/missing/);
 });
+
+
+test("dashboard custom status order retains newly discovered statuses",async()=>{
+  const c=card(async()=>({issues:[
+    {...row,number:1,title:"Backlog",labels:[{name:"status:backlog"}]},
+    {...row,number:2,title:"Testing",labels:[{name:"status:testing"}]},
+    {...row,number:3,title:"Custom",labels:[{name:"status:custom"}]}
+  ],total:3}));
+  c._config=issueCardConfig({repository:"owner/private",group_by_status:true,status_order:"testing,backlog"});
+  await c._load();
+  const html=c.shadowRoot.innerHTML;
+  c.disconnectedCallback();
+  assert.ok(html.indexOf("testing <span>1")<html.indexOf("backlog <span>1"));
+  assert.match(html,/custom <span>1/);
+});

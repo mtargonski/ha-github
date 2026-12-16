@@ -508,6 +508,12 @@ async def _ws_settings(hass: HomeAssistant, connection: websocket_api.ActiveConn
     {
         vol.Required("type"): f"{DOMAIN}/update_settings",
         **NOTIFY_SCHEMA,
+        vol.Optional("issue_board_mode"): vol.In(("board", "table", "list")),
+        vol.Optional("issue_board_state"): vol.In(("ALL", "OPEN", "CLOSED")),
+        vol.Optional("issue_board_sort"): vol.In(("updated", "created", "priority", "title")),
+        vol.Optional("issue_board_order"): vol.All(str, vol.Length(max=500), vol.Match(r"^[^\x00-\x1f\x7f]*$")),
+        vol.Optional("issue_board_hide_empty"): bool,
+        vol.Optional("issue_board_show_labels"): bool,
         vol.Optional(CONF_ISSUE_BOARD_PREFIX): vol.All(str, vol.Match(r"^[a-z0-9][a-z0-9_.-]{0,39}$")),
         vol.Optional(CONF_ISSUE_BOARD_COLUMNS): vol.All(str, vol.Length(max=500), vol.Match(r"^[a-z0-9_,:.-]+$")),
         vol.Optional(CONF_FILTER): vol.All(str, vol.Length(max=MAX_FILTER_LENGTH)),

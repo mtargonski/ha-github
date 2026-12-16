@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.27.4-dev.11 - 2026-12-16
+
+- Customize Issues Board lane order, issue sorting, area filter, empty lane visibility and labels. Explicitly save shared administrator defaults for Board/Table/List and issue state. Dynamic labels still generate lanes.
+- Dashboard Issues card supports custom group order through YAML and the visual editor. Improved mobile lane scrolling and keyboard focus.
+- No extra PAT, GitHub writes or persistence of repository filters, search text or issue payloads.
+
 ## 2.27.4-dev.10 - 2026-12-16
 
 - Administrator-only private discussions and release download metrics, using the existing PAT, bounded requests and a separate credential-bound in-memory cache. Unknown values remain unknown.

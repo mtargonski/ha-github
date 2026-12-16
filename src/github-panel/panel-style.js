@@ -224,7 +224,13 @@ export const GITHUB_PANEL_STYLE = `
     .pb-filters { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin:16px 0; }
     .pb-filter { display:grid; gap:4px; min-width:110px; flex:1; font-size:12px; }
     .pb-filter input,.pb-filter select { box-sizing:border-box; width:100%; min-width:0; font:inherit; font-size:14px; color:var(--primary-text-color); background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px; }
-    .pb-modes { display:flex; gap:8px; }
+    .pb-modes { display:flex; flex-wrap:wrap; gap:8px; }
+    .pb-preferences { margin-top:16px; border-top:1px solid var(--divider-color); padding-top:12px; }
+    .pb-preferences summary { cursor:pointer; font-weight:600; }
+    .pb-pref-actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:12px 0; }
+    .pb-pref-actions label { display:flex; align-items:center; gap:5px; }
+    @media (max-width:600px) { .pb-filter { min-width:140px; } .pb-board { grid-auto-columns:minmax(210px,82vw); scroll-snap-type:x proximity; } .pb-lane { scroll-snap-align:start; } .pb-pref-actions { align-items:flex-start; } }
+    .pb-preferences button:focus-visible,.pb-item:focus-visible { outline:2px solid var(--primary-color); outline-offset:2px; }
     .pb-modes [aria-pressed=true] { border-color:var(--gh-accent); color:var(--gh-accent); font-weight:600; }
     .pb-board { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(240px,1fr); gap:12px; overflow-x:auto; padding-bottom:12px; align-items:start; }
     .pb-lane { background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:10px; min-width:0; }
