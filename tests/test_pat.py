@@ -267,3 +267,72 @@ async def test_snapshot_discards_results_when_token_removed(hass, entry):
         assert result.error == "account_changed"
         assert result.repositories == []
         assert result.items is None
+
+
+async def test_dashboard_issues_private_and_admin_only(hass, entry, hass_ws_client, hass_read_only_access_token):
+    await _setup(hass, entry)
+    private = Items(
+        issues=[{"repo": "owner/private", "number": 7, "title": "Private issue"}],
+        pulls=[{"repo": "owner/private", "number": 9, "title": "Private PR"}],
+        totals={"owner/private": {"issues": 1, "pulls": 1}},
+    )
+    payload = {"type": f"{DOMAIN}/dashboard_issues", "repository": "owner/private"}
+    with (
+        patch("custom_components.github_card.panel.async_private_items", AsyncMock(return_value=private)) as fetch,
+        patch("custom_components.github_card.panel.async_repo_items", AsyncMock()) as oauth,
+    ):
+        msg = await _ws(hass, hass_ws_client, payload)
+        assert msg["success"]
+        assert msg["result"]["issues"] == private.issues
+        assert msg["result"]["total"] == 1
+        assert "pulls" not in msg["result"]
+        assert SECRET not in str(msg)
+        oauth.assert_not_awaited()
+        client = await hass_ws_client(hass, hass_read_only_access_token)
+        await client.send_json_auto_id(payload)
+        denied = await client.receive_json()
+        assert not denied["success"]
+        assert denied["error"]["code"] == "unauthorized"
+        fetch.assert_awaited_once()
+
+
+async def test_dashboard_issues_public_oauth_fallback(hass, entry, hass_ws_client):
+    await _setup(hass, entry)
+    public = Items(issues=[{"repo": "owner/public", "number": 2}], totals={"owner/public": {"issues": 3}})
+    with (
+        patch("custom_components.github_card.panel.async_private_items", AsyncMock(return_value=Items(error="not_found"))),
+        patch("custom_components.github_card.panel.async_repo_items", AsyncMock(return_value=public)) as oauth,
+    ):
+        msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/dashboard_issues", "repository": "owner/public", "refresh": True})
+        assert msg["result"]["issues"] == public.issues
+        assert msg["result"]["total"] == 3
+        oauth.assert_awaited_once_with(hass, "owner/public", refresh=True)
+
+
+async def test_dashboard_issues_no_private_data_after_token_change(hass, entry, hass_ws_client):
+    await _setup(hass, entry)
+
+    async def rotated(*args):
+        hass.config_entries.async_update_entry(entry, data={})
+        return Items(issues=[{"repo": "owner/private", "number": 7}])
+
+    with patch("custom_components.github_card.panel.async_private_items", side_effect=rotated):
+        msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/dashboard_issues", "repository": "owner/private"})
+        assert msg["result"] == {"issues": [], "error": "account_changed"}
+
+
+async def test_dashboard_issues_all_repositories(hass, entry, hass_ws_client):
+    await _setup(hass, entry)
+    public = Items(issues=[{"repo": "owner/public", "number": 1}], totals={"owner": {"issues": 1}})
+    private = PrivateOwned(
+        [private_repository(PRIVATE)], "owner",
+        items=Items(issues=[{"repo": "owner/private", "number": 7}], totals={"owner/private": {"issues": 1, "pulls": 0}}),
+    )
+    with (
+        patch("custom_components.github_card.panel.async_owned_todo", AsyncMock(return_value=public)),
+        patch("custom_components.github_card.panel.async_private_snapshot", AsyncMock(return_value=private)),
+    ):
+        msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/dashboard_issues"})
+        assert {issue["repo"] for issue in msg["result"]["issues"]} == {"owner/public", "owner/private"}
+        assert msg["result"]["total"] == 2
+        assert "pulls" not in msg["result"]
