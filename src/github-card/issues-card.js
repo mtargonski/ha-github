@@ -2,8 +2,8 @@
 import { esc } from "./helpers.js";
 
 const ISSUES_COPY = {
-  en: { title: "GitHub issues", refresh: "Refresh", loading: "Loading issues…", empty: "No open issues", denied: "Administrator access required.", error: "Could not load issues.", partial: "Some data could not be loaded.", showing: "Showing", updated: "Updated", repository: "Repository (owner/name, empty = all)", limit: "Maximum issues", interval: "Refresh interval (minutes)", labels: "Show labels", cardTitle: "Title" },
-  pl: { title: "Zgłoszenia GitHub", refresh: "Odśwież", loading: "Pobieranie zgłoszeń…", empty: "Brak otwartych zgłoszeń", denied: "Wymagany dostęp administratora.", error: "Nie udało się pobrać zgłoszeń.", partial: "Nie udało się pobrać części danych.", showing: "Wyświetlono", updated: "Aktualizacja", repository: "Repozytorium (właściciel/nazwa, puste = wszystkie)", limit: "Maksymalna liczba zgłoszeń", interval: "Odświeżanie (minuty)", labels: "Pokaż etykiety", cardTitle: "Tytuł" },
+  en: { title: "GitHub issues", refresh: "Refresh", loading: "Loading issues…", empty: "No open issues", denied: "Administrator access required.", error: "Could not load issues.", partial: "Some data could not be loaded.", showing: "Showing", updated: "Updated", repository: "Repository (owner/name, empty = all)", limit: "Maximum issues", interval: "Refresh interval (minutes)", labels: "Show labels", cardTitle: "Title", projectStatus: "Status", priority: "Priority", group: "Group by project status", unassigned: "No readable status", projectError: "Project data unavailable; issues are still shown.", projectRedacted: "GitHub hid project items. The project token cannot identify some private issues.", projectMatched: "Project matches" },
+  pl: { title: "Zgłoszenia GitHub", refresh: "Odśwież", loading: "Pobieranie zgłoszeń…", empty: "Brak otwartych zgłoszeń", denied: "Wymagany dostęp administratora.", error: "Nie udało się pobrać zgłoszeń.", partial: "Nie udało się pobrać części danych.", showing: "Wyświetlono", updated: "Aktualizacja", repository: "Repozytorium (właściciel/nazwa, puste = wszystkie)", limit: "Maksymalna liczba zgłoszeń", interval: "Odświeżanie (minuty)", labels: "Pokaż etykiety", cardTitle: "Tytuł", projectStatus: "Status", priority: "Priorytet", group: "Grupuj według statusu projektu", unassigned: "Brak dostępnego statusu", projectError: "Dane projektu niedostępne. Zgłoszenia nadal są widoczne.", projectRedacted: "GitHub ukrył elementy projektu. Token Projects nie pozwala zidentyfikować części prywatnych zgłoszeń.", projectMatched: "Dopasowania w projekcie" },
 };
 const issueCopy = (hass) => ISSUES_COPY[(hass?.locale?.language || hass?.language || "en").split("-")[0]] || ISSUES_COPY.en;
 const issueRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -14,7 +14,7 @@ export function issueCardConfig(config) {
   const repository = String(config.repository || "").trim();
   if (repository && !issueRepo.test(repository)) throw new Error("Repository must be owner/name");
   return { ...config, repository, max_issues: issueInt(config.max_issues, 20, 1, 100),
-    refresh_minutes: issueInt(config.refresh_minutes, 5, 1, 60), show_labels: config.show_labels !== false };
+    refresh_minutes: issueInt(config.refresh_minutes, 5, 1, 60), show_labels: config.show_labels !== false, group_by_status: config.group_by_status === true };
 }
 
 export function issueCardRows(rows, repository, limit) {
@@ -105,6 +105,7 @@ export class GitHubIssuesCard extends HTMLElement {
     this._error = false;
     this._warning = false;
     this._updated = null;
+    this._project = null;
   }
 
   _unsubscribe() {
@@ -156,6 +157,7 @@ export class GitHubIssuesCard extends HTMLElement {
       this._error = !!result.error;
       this._warning = !!result.warning || !!result.truncated;
       this._updated = result.fetched_at || null;
+      this._project = result.error ? null : result.project || null;
     } catch {
       if (seq !== this._seq || !this._active()) return;
       this._rows = [];
@@ -163,6 +165,7 @@ export class GitHubIssuesCard extends HTMLElement {
       this._error = true;
       this._warning = false;
       this._updated = null;
+      this._project = null;
     }
     this._busy = false;
     this._loaded = true;
@@ -180,18 +183,35 @@ export class GitHubIssuesCard extends HTMLElement {
     const date = this._updated && Number.isFinite(Number(this._updated)) ? new Date(Number(this._updated) * 1000).toLocaleString(s === ISSUES_COPY.pl ? "pl" : "en") : "";
     const status = !admin ? s.denied : this._error ? s.error : this._busy && !this._loaded ? s.loading : this._loaded && !rows.length ? s.empty : "";
     const count = this._loaded && admin && !this._error ? `<span class="count">${esc(this._total)}</span>` : "";
-    const items = rows.map((row) => {
+    const renderRow = (row) => {
       // Build links from validated owner/name and issue number, never from untrusted URL fields.
       const href = "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
       const updated = row.updated && Number.isFinite(Date.parse(row.updated))
         ? new Date(row.updated).toLocaleDateString(issueCopy(this._hass) === ISSUES_COPY.pl ? "pl" : "en")
         : "";
+      const projectFields = [["projectStatus", row.project?.status], ["priority", row.project?.priority]]
+        .filter(([, value]) => typeof value === "string" && value)
+        .map(([key, value]) => `<span class="project-field">${esc(s[key])}: ${esc(value)}</span>`).join("");
       const labels = config.show_labels ? (Array.isArray(row.labels) ? row.labels.slice(0, 6) : []).map((label) => {
         const color = /^[0-9a-f]{6}$/i.test(label?.color || "") ? "#" + label.color : "var(--secondary-text-color)";
         return `<span class="label" style="--label-color:${color}">${esc(label?.name)}</span>`;
       }).join("") : "";
-      return `<a class="issue" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><ha-icon class="dot" icon="mdi:record-circle-outline"></ha-icon><span class="body"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number}${updated ? " · " + esc(s.updated + ": " + updated) : ""}</small>${labels ? `<span class="labels">${labels}</span>` : ""}</span><ha-icon class="open" icon="mdi:open-in-new"></ha-icon></a>`;
-    }).join("");
+      return `<a class="issue" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><ha-icon class="dot" icon="mdi:record-circle-outline"></ha-icon><span class="body"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number}${updated ? " · " + esc(s.updated + ": " + updated) : ""}</small>${projectFields ? `<span class="labels">${projectFields}</span>` : ""}${labels ? `<span class="labels">${labels}</span>` : ""}</span><ha-icon class="open" icon="mdi:open-in-new"></ha-icon></a>`;
+    };
+    const grouped = config.group_by_status && rows.some((row) => row.project?.status);
+    const groups = new Map();
+    if (grouped) for (const row of rows) {
+      const status = row.project?.status || "";
+      if (!groups.has(status)) groups.set(status, []);
+      groups.get(status).push(row);
+    }
+    const items = grouped ? [...groups].sort(([a], [b]) => !a ? 1 : !b ? -1 : a.localeCompare(b))
+      .map(([key, group]) => `<h3 class="group">${esc(key || s.unassigned)} <span>${group.length}</span></h3>${group.map(renderRow).join("")}`).join("") : rows.map(renderRow).join("");
+    const project = admin ? this._project : null;
+    const projectNote = project?.configured ? [
+      project.error ? s.projectError : `${s.projectMatched}: ${Number(project.matched) || 0}`,
+      project.redacted ? s.projectRedacted : "",
+    ].filter(Boolean).join(" · ") : "";
     this.shadowRoot.innerHTML = `<style>
       :host{display:block} ha-card{padding:16px;overflow:hidden} header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
       h2{font-size:var(--ha-font-size-l,18px);font-weight:600;margin:0;flex:1;overflow-wrap:anywhere}
@@ -202,10 +222,11 @@ export class GitHubIssuesCard extends HTMLElement {
       strong{font-size:14px;font-weight:600;line-height:1.35}small,.note,.foot{color:var(--secondary-text-color);font-size:12px}
       .dot{color:var(--success-color,#3fb950);--mdc-icon-size:20px}.open{color:var(--secondary-text-color);--mdc-icon-size:16px}
       .labels{display:flex;gap:5px;flex-wrap:wrap}.label{border:1px solid var(--label-color);border-radius:12px;padding:1px 6px;font-size:11px}
+      .project-field{font-size:11px;background:var(--secondary-background-color);border-radius:8px;padding:3px 7px}.group{font-size:14px;margin:14px 0 6px}.group span{color:var(--secondary-text-color);font-weight:400}
       .note{padding:8px 0}.foot{padding-top:10px;display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
       button:focus-visible,.issue:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
     </style><ha-card><header><ha-icon icon="mdi:github"></ha-icon><h2>${title}</h2>${count}${admin ? `<button data-refresh aria-label="${esc(s.refresh)}" title="${esc(s.refresh)}"${this._busy ? " disabled" : ""}><ha-icon icon="mdi:refresh"></ha-icon></button>` : ""}</header>
-    ${status ? `<div class="note" role="status">${esc(status)}</div>` : ""}${admin && this._warning ? `<div class="note" role="status">${esc(s.partial)}</div>` : ""}${items}
+    ${status ? `<div class="note" role="status">${esc(status)}</div>` : ""}${admin && this._warning ? `<div class="note" role="status">${esc(s.partial)}</div>` : ""}${projectNote ? `<div class="note" role="status">${esc(projectNote)}</div>` : ""}${items}
     ${admin && this._loaded && !this._error ? `<div class="foot"><span>${esc(s.showing)} ${rows.length}/${esc(this._total)}</span><span>${date ? esc(s.updated + ": " + date) : ""}</span></div>` : ""}</ha-card>`;
     this.shadowRoot.querySelector("[data-refresh]")?.addEventListener("click", () => this._load(true));
   }
@@ -228,17 +249,18 @@ export class GitHubIssuesCardEditor extends HTMLElement {
     }
     const s = issueCopy(this._hass);
     this._form.hass = this._hass;
-    this._form.computeLabel = ({ name }) => ({ title: s.cardTitle, repository: s.repository, max_issues: s.limit, refresh_minutes: s.interval, show_labels: s.labels })[name] || name;
+    this._form.computeLabel = ({ name }) => ({ title: s.cardTitle, repository: s.repository, max_issues: s.limit, refresh_minutes: s.interval, show_labels: s.labels, group_by_status: s.group })[name] || name;
     if (!this._schema) this._schema = [
       { name: "title", selector: { text: {} } }, { name: "repository", selector: { text: {} } },
       { name: "max_issues", selector: { number: { min: 1, max: 100, mode: "box" } } },
       { name: "refresh_minutes", selector: { number: { min: 1, max: 60, mode: "box" } } },
       { name: "show_labels", selector: { boolean: {} } },
+      { name: "group_by_status", selector: { boolean: {} } },
     ];
     this._form.schema = this._schema;
     if (this._last !== this._config) {
       this._last = this._config;
-      this._form.data = { max_issues: 20, refresh_minutes: 5, show_labels: true, ...this._config };
+      this._form.data = { max_issues: 20, refresh_minutes: 5, show_labels: true, group_by_status: false, ...this._config };
     }
   }
 }
