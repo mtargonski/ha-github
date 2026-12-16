@@ -358,3 +358,38 @@ async def test_removed_legacy_projects_credentials_preserve_pat(hass, entry, has
     assert "projects_access_token" not in str(result)
     msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/project_board"})
     assert not msg["success"]
+
+
+async def test_label_catalog_uses_only_existing_tokens_and_authorized_repos(hass, entry, aioclient_mock):
+    from custom_components.github_card.issue_labels import async_issue_label_catalog
+
+    aioclient_mock.post(GRAPHQL_URL, json={"data": {
+        "r0": {"nameWithOwner": "owner/private", "isPrivate": True, "labels": {"nodes": [{"name": "status:hidden"}]}},
+        "r1": {"nameWithOwner": "owner/public", "isPrivate": False, "labels": {"nodes": [{"name": "status:ready"}]}},
+    }})
+    aioclient_mock.post(GRAPHQL_URL, json={"data": {
+        "r0": {"nameWithOwner": "owner/private", "isPrivate": True, "labels": {"nodes": [{"name": "status:testing"}]}},
+        "r1": {"nameWithOwner": "other/private", "isPrivate": True, "labels": {"nodes": [{"name": "status:secret"}]}},
+    }})
+    result, limited = await async_issue_label_catalog(hass, ["owner/private", "owner/public"], "oauth", SECRET)
+    assert result == {
+        "owner/public": [{"name": "status:ready", "color": ""}],
+        "owner/private": [{"name": "status:testing", "color": ""}],
+    }
+    assert not limited
+    assert "status:hidden" not in str(result) and "status:secret" not in str(result)
+
+
+async def test_dashboard_label_catalog_and_saved_prefix(hass, entry, hass_ws_client):
+    await _setup(hass, entry)
+    private = Items(issues=[{"repo": "owner/private", "number": 7}])
+    with (
+        patch("custom_components.github_card.panel.async_private_items", AsyncMock(return_value=private)),
+        patch("custom_components.github_card.panel.async_issue_label_catalog", AsyncMock(return_value=({"owner/private": [{"name": "status:ready"}]}, False))) as catalog,
+    ):
+        msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/dashboard_issues", "repository": "owner/private", "include_catalog": True})
+        assert msg["result"]["label_catalog"] == {"owner/private": [{"name": "status:ready"}]}
+        assert catalog.call_args.args[3] == SECRET
+    msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/update_settings", "issue_board_prefix": "stage"})
+    assert msg["result"]["settings"]["issue_board_prefix"] == "stage"
+    assert entry.options["issue_board_prefix"] == "stage"

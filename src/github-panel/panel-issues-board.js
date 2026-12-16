@@ -71,7 +71,7 @@ class GitHubPanelIssuesBoard {
     this._issueBoard = null;
     this._renderIssueBoard();
     try {
-      const result = await this._hass.callWS({ type: "github_card/dashboard_issues", repository: "", refresh: true });
+      const result = await this._hass.callWS({ type: "github_card/dashboard_issues", repository: "", refresh: true, include_catalog: true });
       if (seq !== this._issueBoardSeq || this._tab !== "issuesboard" || this._hass?.user?.is_admin !== true) return;
       this._issueBoard = result;
     } catch {
@@ -96,9 +96,11 @@ class GitHubPanelIssuesBoard {
     const groupName = value => value === "__label_conflict__" ? s.conflict : value || s.unassigned;
     const all = (!data.error && Array.isArray(data.issues) ? data.issues : []).filter((row) => row && (!row.state || row.state === "OPEN") && boardIssueName.test(row.repo || "") && Number.isSafeInteger(row.number) && row.number > 0);
     const mode = ["table", "list"].includes(this._issueBoardMode) ? this._issueBoardMode : "board";
+    const catalogLabels = Object.entries(data.error ? {} : data.label_catalog || {}).filter(([repo]) => !filters.repo || filters.repo === repo).flatMap(([, labels]) => Array.isArray(labels) ? labels : []);
+    const catalogGroups = catalogLabels.map(label => labelGroup({labels:[label]}, prefix)).filter(Boolean);
     const choices = {
       repo: issueBoardOrder(all.map((row) => row.repo)),
-      status: issueBoardOrder(all.map((row) => boardValue(row, prefix)).filter(Boolean), prefix === "status" ? defaultStatusOrder : []),
+      status: issueBoardOrder([...catalogGroups, ...all.map((row) => boardValue(row, prefix)).filter(Boolean)], prefix === "status" ? defaultStatusOrder : []),
       priority: issueBoardOrder(all.map((row) => boardValue(row, "priority")).filter(Boolean), ["critical","high","normal","low"]),
       label: issueBoardOrder(all.flatMap(boardLabels)),
     };
@@ -114,12 +116,12 @@ class GitHubPanelIssuesBoard {
       <label class="pb-filter"><span>${esc(s.prefix)}</span><input data-pb-prefix value="${esc(prefix)}" maxlength="40"></label>${option("repo", s.repo)}${option("status", s.status)}${option("priority", s.priority)}${option("label", s.label)}
       <button class="act quiet" data-pb-clear>${esc(s.clear)}</button></div>
       <div class="pb-modes"><button class="act quiet" data-pb-mode="board" aria-pressed="${mode === "board"}">${esc(s.board)}</button><button class="act quiet" data-pb-mode="table" aria-pressed="${mode === "table"}">${esc(s.table)}</button><button class="act quiet" data-pb-mode="list" aria-pressed="${mode === "list"}">${esc(s.list)}</button></div>` : ""}
-      ${this._boardPrefixError ? `<p role="status" class="note">${esc(s.saveError)}</p>` : ""}${data.warning || data.truncated || Number(data.total) > all.length ? `<p class="note">${esc(s.limited)}</p>` : ""}</div>`;
+      ${this._boardPrefixError ? `<p role="status" class="note">${esc(s.saveError)}</p>` : ""}${data.warning || data.truncated || data.catalog_limited || Number(data.total) > all.length ? `<p class="note">${esc(s.limited)}</p>` : ""}</div>`;
     const link = (row) => "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
     const labels = (row) => boardLabels(row).map((label) => `<span class="pb-tag">${esc(label)}</span>`).join("");
     const tile = (row) => `<a class="pb-item" href="${esc(link(row))}" target="_blank" rel="noopener noreferrer"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number} · ${esc(groupName(boardValue(row, prefix)))}</small><div class="pb-tags">${labels(row)}</div></a>`;
     const configured = prefix === "status" ? defaultStatusOrder : [];
-    const statuses = issueBoardOrder([...(filters.status ? [filters.status] : all.map((row) => boardValue(row, prefix))), ...rows.map((row) => boardValue(row, prefix))], configured);
+    const statuses = issueBoardOrder([...(filters.status ? [filters.status] : [...catalogGroups, ...all.filter(row => !filters.repo || row.repo === filters.repo).map(row => boardValue(row, prefix))]), ...rows.map((row) => boardValue(row, prefix))], configured);
     const board = `<div class="pb-board">${statuses.map((status) => {
       const group = rows.filter((row) => boardValue(row, prefix) === status);
       return `<section class="pb-lane"><h3>${esc(groupName(status))} <span>${group.length}</span></h3>${group.map(tile).join("")}</section>`;

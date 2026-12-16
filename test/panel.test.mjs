@@ -993,7 +993,7 @@ test("Issues Board groups dynamically by prefix, preserves filters and views, de
   p.shadowRoot.getElementById = id => id==="issuesboard"?host:null;
   p._hass.callWS = async msg => {
     assert.equal(msg.type,"github_card/dashboard_issues");
-    return {total:3,issues:[
+    return {total:3,label_catalog:{"owner/private":[{name:"status:testing"},{name:"stage:waiting"}]},issues:[
       {repo:"owner/private",number:1,title:"<Open>",labels:[{name:"status:backlog"},{name:"stage:review"}]},
       {repo:"owner/private",number:2,title:"Second",labels:[{name:"status:custom"},{name:"stage:done"}]},
       {repo:"owner/private",number:3,title:"Third",labels:[]}
@@ -1003,9 +1003,10 @@ test("Issues Board groups dynamically by prefix, preserves filters and views, de
   assert.match(host.innerHTML,/&lt;Open&gt;/);
   assert.match(host.innerHTML,/custom <span>1/);
   assert.match(host.innerHTML,/Bez pasującej etykiety/);
-  assert.doesNotMatch(host.innerHTML,/testing <span>/);
+  assert.match(host.innerHTML,/testing <span>0/);
   p._boardPrefix="stage"; p._renderIssueBoard();
   assert.match(host.innerHTML,/review <span>1/);
+  assert.match(host.innerHTML,/waiting <span>0/);
   p._issueBoardMode="table";p._issueBoardFilters={status:"review"};p._renderIssueBoard();
   assert.match(host.innerHTML,/<table>/);assert.match(host.innerHTML,/issues\/1/);assert.doesNotMatch(host.innerHTML,/issues\/2/);
   p._issueBoardMode="list";p._renderIssueBoard();assert.match(host.innerHTML,/pb-list/);
@@ -1016,4 +1017,16 @@ test("Issues Board discards late results after leaving", async () => {
   let resolve;p._hass.callWS=()=>new Promise(done=>{resolve=done;});
   const pending=p._loadIssueBoard();p._tab="owned";p._clearIssueBoard();
   resolve({issues:[{title:"Private"}]});await pending;assert.equal(p._issueBoard,null);
+});
+
+test("Issues Board saves a normalized grouping prefix in HA options", async () => {
+  const p = panel();
+  p._hass.user = {is_admin:true,id:"admin"};
+  p._tab = "issuesboard";
+  let request;
+  p._hass.callWS = async msg => { request=msg; return {ok:true,settings:{issue_board_prefix:"stage"}}; };
+  await p._saveBoardPrefix("Stage:");
+  assert.deepEqual(request,{type:"github_card/update_settings",issue_board_prefix:"stage"});
+  assert.equal(p._settings.issue_board_prefix,"stage");
+  assert.equal(p._boardPrefixError,false);
 });

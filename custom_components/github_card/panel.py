@@ -41,6 +41,7 @@ from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 
+from .account import access_token
 from .branches import MAX_DELETE, async_branches, async_delete
 from .const import (
     CONF_BRANCH_AGE_DAYS,
@@ -77,10 +78,11 @@ from .const import (
     VERSION,
 )
 from .gh_cli import MAX_DESCRIPTION, MAX_HOMEPAGE, MAX_TOPICS, VISIBILITIES, async_create, async_status
+from .issue_labels import async_issue_label_catalog
 from .items import async_items, async_mine, async_owned_todo, async_repo_items, current_items, current_todo
 from .owned import async_owned, current_owned
 from .private_repositories import async_private_items, async_private_snapshot, merge_owned, merge_todo, pat_token
-from .repositories import async_add_repository, async_apply, async_overview
+from .repositories import async_add_repository, async_apply, async_overview, github_entry
 from .settings import PROTECT, RULESETS_FROM, config_entry, hide_toolbar, settings
 
 MAX_REPOSITORIES = 500
@@ -301,6 +303,7 @@ async def _ws_owned_todo(hass: HomeAssistant, connection: websocket_api.ActiveCo
         vol.Required("type"): f"{DOMAIN}/dashboard_issues",
         vol.Optional("repository", default=""): vol.All(str, vol.Length(max=200)),
         vol.Optional("refresh", default=False): bool,
+        vol.Optional("include_catalog", default=False): bool,
     }
 )
 @websocket_api.require_admin
@@ -309,6 +312,7 @@ async def _ws_dashboard_issues(hass: HomeAssistant, connection: websocket_api.Ac
     """Return only open issues for an administrator's dashboard, never a credential."""
     repo = msg["repository"].strip()
     token = pat_token(hass)
+    oauth = access_token(hass, github_entry(hass))
     if repo:
         # PAT results never enter the existing OAuth cache. Public repositories still work through OAuth.
         private = await async_private_items(hass, repo) if token else None
@@ -348,6 +352,16 @@ async def _ws_dashboard_issues(hass: HomeAssistant, connection: websocket_api.Ac
             "truncated": merged.get("pat_truncated", 0),
             "fetched_at": merged.get("fetched_at"),
         }
+    if msg["include_catalog"] and not result.get("error"):
+        repositories = [row.get("repo") for row in result["issues"] if isinstance(row, dict)]
+        if repo:
+            repositories.append(repo)
+        catalog, limited = await async_issue_label_catalog(hass, repositories, oauth, token)
+        result["label_catalog"] = catalog
+        result["catalog_limited"] = limited
+    if token != pat_token(hass) or oauth != access_token(hass, github_entry(hass)):
+        connection.send_result(msg["id"], {"issues": [], "error": "account_changed"})
+        return
     # The card only needs these fields. In particular no PR data or configuration entry is sent.
     connection.send_result(msg["id"], result)
 
