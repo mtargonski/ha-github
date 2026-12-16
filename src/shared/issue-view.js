@@ -37,5 +37,27 @@ export function normalizeBoardPreferences(value={}) {
     issue_board_order:normalizeLaneOrder(value.issue_board_order).join(","),
     issue_board_hide_empty:value.issue_board_hide_empty===true,
     issue_board_show_labels:value.issue_board_show_labels!==false,
+    issue_board_density:["compact","comfortable","wide"].includes(value.issue_board_density)?value.issue_board_density:"comfortable",
+    issue_board_refresh:[0,5,10,15].includes(value.issue_board_refresh)?value.issue_board_refresh:0,
   };
+}
+
+export function friendlyLane(value) {
+  const name=String(value??"").replace(/[-_]+/g," ").trim();
+  return name ? name[0].toLocaleUpperCase()+name.slice(1) : "";
+}
+export function safeLabelColor(value) {
+  return typeof value==="string" && /^[0-9a-f]{6}$/i.test(value) ? "#"+value.toLowerCase() : "";
+}
+export function moveLane(values, source, target) {
+  const order=normalizeLaneOrder(values);
+  const from=order.indexOf(String(source).toLowerCase()), to=order.indexOf(String(target).toLowerCase());
+  if(from<0 || to<0 || from===to)return order;
+  order.splice(from,1);order.splice(to,0,String(source).toLowerCase());
+  return order;
+}
+export function uniqueLaneColor(labels,prefix,value) {
+  const name=(prefix+":"+value).toLowerCase();
+  const colors=[...new Set(labels.filter(l=>String(l?.name||"").toLowerCase()===name).map(l=>safeLabelColor(l.color)).filter(Boolean))];
+  return colors.length===1?colors[0]:"";
 }

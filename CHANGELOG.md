@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.27.4-dev.12 - 2026-12-16
+
+- Compact Issues Board header with collapsible advanced filters, quick status filters and friendly group names.
+- GitHub label colors as accents, explicit priority indicators, three board densities, and lane reordering using drag/drop or keyboard-accessible arrow buttons. Moving a column changes its display order only.
+- Optional visible-board auto refresh every 5, 10 or 15 minutes; retained local filters and horizontal scrolling on background reload, no new API write permissions.
+- Dashboard issue groups and table labels use validated color accents and friendly names. Saved layout defaults remain administrator-wide.
+
 ## 2.27.4-dev.11 - 2026-12-16
 
 - Customize Issues Board lane order, issue sorting, area filter, empty lane visibility and labels. Explicitly save shared administrator defaults for Board/Table/List and issue state. Dynamic labels still generate lanes.

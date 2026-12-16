@@ -182,6 +182,6 @@ test("dashboard custom status order retains newly discovered statuses",async()=>
   await c._load();
   const html=c.shadowRoot.innerHTML;
   c.disconnectedCallback();
-  assert.ok(html.indexOf("testing <span>1")<html.indexOf("backlog <span>1"));
-  assert.match(html,/custom <span>1/);
+  assert.ok(html.indexOf("Testing <span>1")<html.indexOf("Backlog <span>1"));
+  assert.match(html,/Custom <span>1/);
 });

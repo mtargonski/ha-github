@@ -80,6 +80,8 @@ async def test_config_flow_single_entry(hass):
         "issue_board_order": "",
         "issue_board_hide_empty": False,
         "issue_board_show_labels": True,
+        "issue_board_density": "comfortable",
+        "issue_board_refresh": 0,
         "filter": "",
         "suggest_starred": True,
         "ignore_archived": False,
@@ -411,13 +413,15 @@ async def test_board_preferences_saved_and_validated_admin_only(hass, entry, has
     payload = {"type": f"{DOMAIN}/update_settings", "issue_board_mode": "table",
                "issue_board_state": "CLOSED", "issue_board_sort": "priority",
                "issue_board_order": "testing,backlog", "issue_board_hide_empty": True,
-               "issue_board_show_labels": False}
+               "issue_board_show_labels": False, "issue_board_density": "compact", "issue_board_refresh": 5}
     msg = await _ws(hass, hass_ws_client, payload)
     assert msg["success"]
     assert entry.options["issue_board_mode"] == "table"
     assert entry.options["issue_board_state"] == "CLOSED"
     assert entry.options["issue_board_order"] == "testing,backlog"
     assert entry.options["issue_board_show_labels"] is False
+    assert entry.options["issue_board_density"] == "compact"
+    assert entry.options["issue_board_refresh"] == 5
     invalid = await _ws(hass, hass_ws_client, {**payload, "issue_board_mode": "unknown"})
     assert not invalid["success"]
     client = await hass_ws_client(hass, hass_read_only_access_token)

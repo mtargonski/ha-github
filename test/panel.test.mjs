@@ -22,6 +22,7 @@ const load = () => {
     // Timers recorded, not run: the retry test calls them itself
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
     clearTimeout() {},
+    document: { visibilityState:"visible" },
     history: { replaceState() {}, pushState() {} },
     window: { dispatchEvent() {} },
     CustomEvent: class {},
@@ -1001,12 +1002,12 @@ test("Issues Board groups dynamically by prefix, preserves filters and views, de
   };
   await p._loadIssueBoard();
   assert.match(host.innerHTML,/&lt;Open&gt;/);
-  assert.match(host.innerHTML,/custom <span>1/);
+  assert.match(host.innerHTML,/Custom <span>1/);
   assert.match(host.innerHTML,/Bez pasującej etykiety/);
-  assert.match(host.innerHTML,/testing <span>0/);
+  assert.match(host.innerHTML,/Testing <span>0/);
   p._boardPrefix="stage"; p._renderIssueBoard();
-  assert.match(host.innerHTML,/review <span>1/);
-  assert.match(host.innerHTML,/waiting <span>0/);
+  assert.match(host.innerHTML,/Review <span>1/);
+  assert.match(host.innerHTML,/Waiting <span>0/);
   p._issueBoardMode="table";p._issueBoardFilters={status:"review"};p._renderIssueBoard();
   assert.match(host.innerHTML,/<table>/);assert.match(host.innerHTML,/issues\/1/);assert.doesNotMatch(host.innerHTML,/issues\/2/);
   p._issueBoardMode="list";p._renderIssueBoard();assert.match(host.innerHTML,/pb-list/);
@@ -1049,7 +1050,7 @@ test("Issues Board reads closed and empty repositories and saves table columns",
   assert.equal(request.board_state,"ALL");
   assert.match(host.innerHTML,/Zamknięte/);
   assert.match(host.innerHTML,/owner\/empty/);
-  assert.match(host.innerHTML,/ready <span>0/);
+  assert.match(host.innerHTML,/Ready <span>0/);
   p._issueBoardMode="table";
   await p._saveBoardColumns("status,issue,field:iteration,field:missing");
   assert.equal(request.issue_board_columns,"status,issue,field:iteration,field:missing");
@@ -1125,10 +1126,10 @@ test("Issues Board custom order, priority sort, area filter and explicit saved d
   };
   await p._loadIssueBoard();
   assert.equal(request.board_state,"OPEN");
-  assert.ok(host.innerHTML.indexOf("testing <span>1")<host.innerHTML.indexOf("backlog <span>2"));
+  assert.ok(host.innerHTML.indexOf("Testing <span>1")<host.innerHTML.indexOf("Backlog <span>2"));
   assert.ok(host.innerHTML.indexOf("<strong>HIGH</strong>")<host.innerHTML.indexOf("<strong>LOW</strong>"));
-  assert.match(host.innerHTML,/custom <span>1/);
-  assert.doesNotMatch(host.innerHTML,/ready <span>0|class="pb-tag">/);
+  assert.match(host.innerHTML,/Custom <span>1/);
+  assert.doesNotMatch(host.innerHTML,/Ready <span>0|class="pb-tag">/);
   p._issueBoardFilters={area:"area:ha",search:""};
   p._renderIssueBoard();
   assert.doesNotMatch(host.innerHTML,/<strong>DYNAMIC<\/strong>/);
@@ -1142,4 +1143,44 @@ test("Issues Board custom order, priority sort, area filter and explicit saved d
   assert.equal(request.repository,undefined);
   assert.equal(request.search,undefined);
   assert.equal(p._boardPrefsResult,"saved");
+});
+
+
+test("dev.12 board colors, density, compact controls and accessible lane reordering",async()=>{
+  const p=panel();p._hass.language="pl";p._hass.user={is_admin:true,id:"admin"};p._tab="issuesboard";
+  const host={innerHTML:"",querySelector:()=>null,querySelectorAll:()=>[]};
+  p.shadowRoot.getElementById=id=>id==="issuesboard"?host:null;
+  p._settings={issue_board_density:"compact",issue_board_order:"backlog,testing"};
+  p._issueBoard={total:2,label_catalog:{"owner/private":[{name:"status:testing",color:"aabbcc"},{name:"status:backlog",color:"112233"}]},issues:[
+    {repo:"owner/private",number:1,title:"A",state:"OPEN",labels:[{name:"status:testing",color:"aabbcc"},{name:"priority:high",color:"ff0000"},{name:"unsafe",color:"red;display:none"}]},
+    {repo:"owner/private",number:2,title:"B",state:"OPEN",labels:[{name:"status:backlog",color:"112233"}]}
+  ]};
+  p._renderIssueBoard();
+  assert.match(host.innerHTML,/pb-density-compact/);
+  assert.match(host.innerHTML,/--lane-color:#aabbcc/);
+  assert.match(host.innerHTML,/Priorytet: High/);
+  assert.match(host.innerHTML,/class="pb-advanced">/);
+  assert.match(host.innerHTML,/data-pb-move="testing"/);
+  assert.doesNotMatch(host.innerHTML,/red;display:none/);
+  p._moveBoardLane("testing","backlog");
+  assert.ok(host.innerHTML.indexOf("Testing <span>1")<host.innerHTML.indexOf("Backlog <span>1"));
+  assert.equal(p._boardPreferences().issue_board_order,"testing,backlog");
+});
+
+test("board refresh is opt-in and only schedules while connected as admin",async()=>{
+  const p=panel();p._tab="issuesboard";p._hass.user={is_admin:true,id:"admin"};p.isConnected=true;
+  const before=timers.length;
+  p._scheduleBoardRefresh();
+  assert.equal(timers.length,before);
+  p._settings={issue_board_refresh:5};
+  let request;
+  p._loadIssueBoard=(...args)=>{request=args;};
+  p._scheduleBoardRefresh();
+  assert.equal(timers.at(-1).ms,300000);
+  timers.at(-1).fn();
+  assert.deepEqual(request,[false,true]);
+  p._tab="settings";
+  const count=timers.length;
+  p._scheduleBoardRefresh();
+  assert.equal(timers.length,count);
 });

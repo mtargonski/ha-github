@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeLaneOrder, orderedLanes, sortIssues, normalizeBoardPreferences } from "../src/shared/issue-view.js";
+import { normalizeLaneOrder, orderedLanes, sortIssues, normalizeBoardPreferences, friendlyLane, safeLabelColor, moveLane, uniqueLaneColor } from "../src/shared/issue-view.js";
 
 test("configured lanes first, dynamic and ambiguous lanes retained",()=>{
   assert.deepEqual(normalizeLaneOrder(" Testing, READY, testing, __label_conflict__, , done"),["testing","ready","done"]);
@@ -15,5 +15,14 @@ test("sort mode is deterministic and does not mutate rows",()=>{
 });
 test("preferences whitelist only presentation keys",()=>{
   const p=normalizeBoardPreferences({issue_board_mode:"table",issue_board_state:"CLOSED",issue_board_order:"done, testing",issue_board_sort:"priority",issue_board_show_labels:false,issue_board_hide_empty:true,repository:"owner/private",search:"secret"});
-  assert.deepEqual(p,{issue_board_mode:"table",issue_board_state:"CLOSED",issue_board_sort:"priority",issue_board_order:"done,testing",issue_board_hide_empty:true,issue_board_show_labels:false});
+  assert.deepEqual(p,{issue_board_mode:"table",issue_board_state:"CLOSED",issue_board_sort:"priority",issue_board_order:"done,testing",issue_board_hide_empty:true,issue_board_show_labels:false,issue_board_density:"comfortable",issue_board_refresh:0});
+});
+
+test("safe colors, ambiguous colors and lane movement",()=>{
+  assert.equal(friendlyLane("in-progress"),"In progress");
+  assert.equal(safeLabelColor("AABBCC"),"#aabbcc");
+  assert.equal(safeLabelColor("red;display:none"),"");
+  assert.equal(uniqueLaneColor([{name:"status:testing",color:"aabbcc"},{name:"status:testing",color:"112233"}],"status","testing"),"");
+  assert.deepEqual(moveLane(["backlog","testing","done"],"testing","backlog"),["testing","backlog","done"]);
+  assert.deepEqual(moveLane(["backlog","testing"],"unknown","testing"),["backlog","testing"]);
 });
