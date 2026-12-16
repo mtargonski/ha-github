@@ -298,7 +298,9 @@ async def _ws_subscribe_owned(hass: HomeAssistant, connection: websocket_api.Act
     def _forward() -> None:
         if (owned := current_owned(hass)) is not None:
             connection.send_message(
-                websocket_api.event_message(msg["id"], {**owned.as_dict(), "pat_enabled": bool(pat_token(hass))})
+                websocket_api.event_message(
+                    msg["id"], {**owned.as_dict(), **({"pat_enabled": True} if pat_token(hass) else {})}
+                )
             )
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_OWNED_UPDATED, _forward)
