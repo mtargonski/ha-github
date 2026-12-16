@@ -2,8 +2,8 @@
 import { esc } from "./helpers.js";
 
 const ISSUES_COPY = {
-  en: { title: "GitHub issues", refresh: "Refresh", loading: "Loading issues…", empty: "No open issues", denied: "Administrator access required.", error: "Could not load issues.", partial: "Some data could not be loaded.", showing: "Showing", updated: "Updated", repository: "Repository (owner/name, empty = all)", limit: "Maximum issues", interval: "Refresh interval (minutes)", labels: "Show labels", cardTitle: "Title", projectStatus: "Status", priority: "Priority", group: "Group by project status", unassigned: "No readable status", projectError: "Project data unavailable; issues are still shown.", projectRedacted: "GitHub hid project items. The project token cannot identify some private issues.", projectMatched: "Project matches" },
-  pl: { title: "Zgłoszenia GitHub", refresh: "Odśwież", loading: "Pobieranie zgłoszeń…", empty: "Brak otwartych zgłoszeń", denied: "Wymagany dostęp administratora.", error: "Nie udało się pobrać zgłoszeń.", partial: "Nie udało się pobrać części danych.", showing: "Wyświetlono", updated: "Aktualizacja", repository: "Repozytorium (właściciel/nazwa, puste = wszystkie)", limit: "Maksymalna liczba zgłoszeń", interval: "Odświeżanie (minuty)", labels: "Pokaż etykiety", cardTitle: "Tytuł", projectStatus: "Status", priority: "Priorytet", group: "Grupuj według statusu projektu", unassigned: "Brak dostępnego statusu", projectError: "Dane projektu niedostępne. Zgłoszenia nadal są widoczne.", projectRedacted: "GitHub ukrył elementy projektu. Token Projects nie pozwala zidentyfikować części prywatnych zgłoszeń.", projectMatched: "Dopasowania w projekcie" },
+  en: { title: "GitHub issues", refresh: "Refresh", loading: "Loading issues…", empty: "No open issues", denied: "Administrator access required.", error: "Could not load issues.", partial: "Some data could not be loaded.", showing: "Showing", updated: "Updated", repository: "Repository (owner/name, empty = all)", limit: "Maximum issues", interval: "Refresh interval (minutes)", labels: "Show labels", cardTitle: "Title", projectStatus: "Status", priority: "Priority", group: "Group by project status", unassigned: "No readable status", projectError: "Project data unavailable; issues are still shown.", projectRedacted: "GitHub hid project items. The project token cannot identify some private issues.", projectMatched: "Project matches", iteration: "Iteration", target_date: "Target date", package: "Package", filters: "Show filters", search: "Search issues", all: "All", area: "Area", clear: "Clear filters", compact: "Compact rows", noResults: "No matching issues", sort: "Sort by priority", collapse: "Collapse groups by default", diagnostics: "Show diagnostics" },
+  pl: { title: "Zgłoszenia GitHub", refresh: "Odśwież", loading: "Pobieranie zgłoszeń…", empty: "Brak otwartych zgłoszeń", denied: "Wymagany dostęp administratora.", error: "Nie udało się pobrać zgłoszeń.", partial: "Nie udało się pobrać części danych.", showing: "Wyświetlono", updated: "Aktualizacja", repository: "Repozytorium (właściciel/nazwa, puste = wszystkie)", limit: "Maksymalna liczba zgłoszeń", interval: "Odświeżanie (minuty)", labels: "Pokaż etykiety", cardTitle: "Tytuł", projectStatus: "Status", priority: "Priorytet", group: "Grupuj według statusu projektu", unassigned: "Brak dostępnego statusu", projectError: "Dane projektu niedostępne. Zgłoszenia nadal są widoczne.", projectRedacted: "GitHub ukrył elementy projektu. Token Projects nie pozwala zidentyfikować części prywatnych zgłoszeń.", projectMatched: "Dopasowania w projekcie", iteration: "Iteracja", target_date: "Termin", package: "Pakiet", filters: "Pokaż filtry", search: "Szukaj zgłoszeń", all: "Wszystkie", area: "Obszar", clear: "Wyczyść filtry", compact: "Kompaktowe wiersze", noResults: "Brak pasujących zgłoszeń", sort: "Sortuj według priorytetu", collapse: "Domyślnie zwijaj grupy", diagnostics: "Pokaż diagnostykę" },
 };
 const issueCopy = (hass) => ISSUES_COPY[(hass?.locale?.language || hass?.language || "en").split("-")[0]] || ISSUES_COPY.en;
 const issueRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -14,7 +14,7 @@ export function issueCardConfig(config) {
   const repository = String(config.repository || "").trim();
   if (repository && !issueRepo.test(repository)) throw new Error("Repository must be owner/name");
   return { ...config, repository, max_issues: issueInt(config.max_issues, 20, 1, 100),
-    refresh_minutes: issueInt(config.refresh_minutes, 5, 1, 60), show_labels: config.show_labels !== false, group_by_status: config.group_by_status === true };
+    refresh_minutes: issueInt(config.refresh_minutes, 5, 1, 60), show_labels: config.show_labels !== false, group_by_status: config.group_by_status === true, show_filters: config.show_filters !== false, compact: config.compact === true, sort_by_priority: config.sort_by_priority === true, collapse_groups: config.collapse_groups === true, show_diagnostics: config.show_diagnostics === true };
 }
 
 export function issueCardRows(rows, repository, limit) {
@@ -28,6 +28,28 @@ export function issueCardRows(rows, repository, limit) {
   return [...unique.values()].sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || ""))).slice(0, limit);
 }
 
+const issueValue = (row, key) => typeof row.project?.[key] === "string" ? row.project[key] : "";
+const issueAreas = (row) => (Array.isArray(row.labels) ? row.labels : []).map((label) => String(label?.name || "")).filter((name) => name.startsWith("area:"));
+export function issueOrder(values, order = []) {
+  const ranks = new Map((Array.isArray(order) ? order : []).map((name, i) => [name, i]));
+  return [...new Set(values)].sort((a, b) => a === b ? 0 : !a ? 1 : !b ? -1 :
+    (ranks.get(a) ?? Infinity) === (ranks.get(b) ?? Infinity) ? a.localeCompare(b) : (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity));
+}
+export function issueFilterRows(rows, filters = {}, priorityOrder = [], sortPriority = false) {
+  const query = String(filters.search || "").trim().toLowerCase();
+  const result = rows.filter((row) => {
+    if (filters.status && issueValue(row, "status") !== filters.status) return false;
+    if (filters.priority && issueValue(row, "priority") !== filters.priority) return false;
+    if (filters.area && !issueAreas(row).includes(filters.area)) return false;
+    return !query || [row.title, row.repo, "#" + row.number, ...((row.labels || []).map((label) => label?.name)), ...Object.values(row.project || {})].join(" ").toLowerCase().includes(query);
+  });
+  if (sortPriority) {
+    const ranks = new Map(issueOrder(result.map((row) => issueValue(row, "priority")), priorityOrder).map((value, i) => [value, i]));
+    result.sort((a, b) => ranks.get(issueValue(a, "priority")) - ranks.get(issueValue(b, "priority")));
+  }
+  return result;
+}
+
 export class GitHubIssuesCard extends HTMLElement {
   constructor() {
     super();
@@ -35,6 +57,8 @@ export class GitHubIssuesCard extends HTMLElement {
     this._seq = 0;
     this._visible = false;
     this._rows = [];
+    this._filters = {};
+    this._collapsed = new Map();
     this._visibilityChange = () => this._syncVisibility();
   }
 
@@ -45,6 +69,8 @@ export class GitHubIssuesCard extends HTMLElement {
 
   setConfig(config) {
     this._config = issueCardConfig(config);
+    this._filters = {};
+    this._collapsed.clear();
     this._invalidate();
     this._render();
     this._syncVisibility();
@@ -57,6 +83,8 @@ export class GitHubIssuesCard extends HTMLElement {
     this._hass = hass;
     if (changed) {
       this._unsubscribe();
+      this._filters = {};
+      this._collapsed.clear();
       this._invalidate();
       this._subscribe();
       this._render();
@@ -152,7 +180,7 @@ export class GitHubIssuesCard extends HTMLElement {
     try {
       const result = await this._hass.callWS({ type: "github_card/dashboard_issues", repository: this._config.repository, refresh });
       if (seq !== this._seq || !this._active()) return;
-      this._rows = result.error ? [] : issueCardRows(result.issues, this._config.repository, this._config.max_issues);
+      this._rows = result.error ? [] : issueCardRows(result.issues, this._config.repository, Number.MAX_SAFE_INTEGER);
       this._total = result.error ? 0 : Math.max(this._rows.length, Number(result.total) || 0);
       this._error = !!result.error;
       this._warning = !!result.warning || !!result.truncated;
@@ -179,9 +207,20 @@ export class GitHubIssuesCard extends HTMLElement {
     const config = this._config;
     const admin = this._admin();
     const title = esc((admin && config.title) || s.title);
-    const rows = admin ? this._rows : [];
+    const allRows = admin ? this._rows : [];
+    const project = admin ? this._project : null;
+    const filtered = issueFilterRows(allRows, this._filters, project?.priority_order, config.sort_by_priority);
+    const rows = filtered.slice(0, config.max_issues);
+    const hasFilters = Object.values(this._filters).some(Boolean);
+    const select = (key, title, values) => values.length ? `<label class="filter"><span>${esc(title)}</span><select data-filter="${key}"><option value="">${esc(s.all)}</option>${values.map((value) => `<option value="${esc(value)}"${this._filters[key] === value ? " selected" : ""}>${esc(value)}</option>`).join("")}</select></label>` : "";
+    const filterHtml = admin && config.show_filters && this._loaded && !this._error && (allRows.length || hasFilters)
+      ? `<div class="filters"><label class="filter search"><span>${esc(s.search)}</span><input type="search" data-filter="search" value="${esc(this._filters.search || "")}"></label>
+      ${select("status", s.projectStatus, issueOrder(allRows.map((row) => issueValue(row, "status")).filter(Boolean), project?.status_order))}
+      ${select("priority", s.priority, issueOrder(allRows.map((row) => issueValue(row, "priority")).filter(Boolean), project?.priority_order))}
+      ${select("area", s.area, issueOrder(allRows.flatMap(issueAreas)))}
+      ${hasFilters ? `<button class="clear" data-clear>${esc(s.clear)}</button>` : ""}</div>` : "";
     const date = this._updated && Number.isFinite(Number(this._updated)) ? new Date(Number(this._updated) * 1000).toLocaleString(s === ISSUES_COPY.pl ? "pl" : "en") : "";
-    const status = !admin ? s.denied : this._error ? s.error : this._busy && !this._loaded ? s.loading : this._loaded && !rows.length ? s.empty : "";
+    const status = !admin ? s.denied : this._error ? s.error : this._busy && !this._loaded ? s.loading : this._loaded && !rows.length ? (hasFilters ? s.noResults : s.empty) : "";
     const count = this._loaded && admin && !this._error ? `<span class="count">${esc(this._total)}</span>` : "";
     const renderRow = (row) => {
       // Build links from validated owner/name and issue number, never from untrusted URL fields.
@@ -189,14 +228,14 @@ export class GitHubIssuesCard extends HTMLElement {
       const updated = row.updated && Number.isFinite(Date.parse(row.updated))
         ? new Date(row.updated).toLocaleDateString(issueCopy(this._hass) === ISSUES_COPY.pl ? "pl" : "en")
         : "";
-      const projectFields = [["projectStatus", row.project?.status], ["priority", row.project?.priority]]
+      const projectFields = [["projectStatus", row.project?.status], ["priority", row.project?.priority], ["iteration", row.project?.iteration], ["target_date", row.project?.target_date], ["package", row.project?.package]]
         .filter(([, value]) => typeof value === "string" && value)
         .map(([key, value]) => `<span class="project-field">${esc(s[key])}: ${esc(value)}</span>`).join("");
       const labels = config.show_labels ? (Array.isArray(row.labels) ? row.labels.slice(0, 6) : []).map((label) => {
         const color = /^[0-9a-f]{6}$/i.test(label?.color || "") ? "#" + label.color : "var(--secondary-text-color)";
         return `<span class="label" style="--label-color:${color}">${esc(label?.name)}</span>`;
       }).join("") : "";
-      return `<a class="issue" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><ha-icon class="dot" icon="mdi:record-circle-outline"></ha-icon><span class="body"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number}${updated ? " · " + esc(s.updated + ": " + updated) : ""}</small>${projectFields ? `<span class="labels">${projectFields}</span>` : ""}${labels ? `<span class="labels">${labels}</span>` : ""}</span><ha-icon class="open" icon="mdi:open-in-new"></ha-icon></a>`;
+      return `<a class="issue${config.compact ? " compact" : ""}" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><ha-icon class="dot" icon="mdi:record-circle-outline"></ha-icon><span class="body"><strong>${esc(row.title)}</strong><small>${config.compact && config.repository ? "" : esc(row.repo) + " "}#${row.number}${updated && !config.compact ? " · " + esc(s.updated + ": " + updated) : ""}</small>${projectFields ? `<span class="labels">${projectFields}</span>` : ""}${labels ? `<span class="labels">${labels}</span>` : ""}</span><ha-icon class="open" icon="mdi:open-in-new"></ha-icon></a>`;
     };
     const grouped = config.group_by_status && rows.some((row) => row.project?.status);
     const groups = new Map();
@@ -205,11 +244,14 @@ export class GitHubIssuesCard extends HTMLElement {
       if (!groups.has(status)) groups.set(status, []);
       groups.get(status).push(row);
     }
-    const items = grouped ? [...groups].sort(([a], [b]) => !a ? 1 : !b ? -1 : a.localeCompare(b))
-      .map(([key, group]) => `<h3 class="group">${esc(key || s.unassigned)} <span>${group.length}</span></h3>${group.map(renderRow).join("")}`).join("") : rows.map(renderRow).join("");
-    const project = admin ? this._project : null;
+    const items = grouped ? issueOrder([...groups.keys()], project?.status_order)
+      .map((key, index) => {
+        const group = groups.get(key);
+        const open = this._collapsed.has(key) ? !this._collapsed.get(key) : !config.collapse_groups;
+        return `<details data-group="${index}"${open ? " open" : ""}><summary class="group">${esc(key || s.unassigned)} <span>${group.length}</span></summary>${group.map(renderRow).join("")}</details>`;
+      }).join("") : rows.map(renderRow).join("");
     const projectNote = project?.configured ? [
-      project.error ? s.projectError : `${s.projectMatched}: ${Number(project.matched) || 0}`,
+      project.error ? s.projectError : config.show_diagnostics || project.redacted || !project.matched ? `${s.projectMatched}: ${Number(project.matched) || 0}` : "",
       project.redacted ? s.projectRedacted : "",
     ].filter(Boolean).join(" · ") : "";
     this.shadowRoot.innerHTML = `<style>
@@ -223,12 +265,25 @@ export class GitHubIssuesCard extends HTMLElement {
       .dot{color:var(--success-color,#3fb950);--mdc-icon-size:20px}.open{color:var(--secondary-text-color);--mdc-icon-size:16px}
       .labels{display:flex;gap:5px;flex-wrap:wrap}.label{border:1px solid var(--label-color);border-radius:12px;padding:1px 6px;font-size:11px}
       .project-field{font-size:11px;background:var(--secondary-background-color);border-radius:8px;padding:3px 7px}.group{font-size:14px;margin:14px 0 6px}.group span{color:var(--secondary-text-color);font-weight:400}
+      .filters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}.filter{display:grid;gap:3px;flex:1;min-width:100px;font-size:11px;color:var(--secondary-text-color)}.search{flex-basis:100%}.filter input,.filter select{box-sizing:border-box;min-width:0;width:100%;border:1px solid var(--divider-color);border-radius:8px;padding:8px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;font-size:13px}.clear{font-size:12px}.group{cursor:pointer;padding:7px 0}.compact{padding:6px 0;gap:6px}.compact .body{gap:2px}.compact strong{font-size:13px}
       .note{padding:8px 0}.foot{padding-top:10px;display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
       button:focus-visible,.issue:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
     </style><ha-card><header><ha-icon icon="mdi:github"></ha-icon><h2>${title}</h2>${count}${admin ? `<button data-refresh aria-label="${esc(s.refresh)}" title="${esc(s.refresh)}"${this._busy ? " disabled" : ""}><ha-icon icon="mdi:refresh"></ha-icon></button>` : ""}</header>
-    ${status ? `<div class="note" role="status">${esc(status)}</div>` : ""}${admin && this._warning ? `<div class="note" role="status">${esc(s.partial)}</div>` : ""}${projectNote ? `<div class="note" role="status">${esc(projectNote)}</div>` : ""}${items}
-    ${admin && this._loaded && !this._error ? `<div class="foot"><span>${esc(s.showing)} ${rows.length}/${esc(this._total)}</span><span>${date ? esc(s.updated + ": " + date) : ""}</span></div>` : ""}</ha-card>`;
+    ${status ? `<div class="note" role="status">${esc(status)}</div>` : ""}${admin && this._warning ? `<div class="note" role="status">${esc(s.partial)}</div>` : ""}${projectNote ? `<div class="note" role="status">${esc(projectNote)}</div>` : ""}${filterHtml}${items}
+    ${admin && this._loaded && !this._error ? `<div class="foot"><span>${esc(s.showing)} ${rows.length}/${esc(hasFilters ? filtered.length : this._total)}</span><span>${date ? esc(s.updated + ": " + date) : ""}</span></div>` : ""}</ha-card>`;
     this.shadowRoot.querySelector("[data-refresh]")?.addEventListener("click", () => this._load(true));
+    // Keep filters local to this card, never persisted to browser storage.
+    for (const control of this.shadowRoot.querySelectorAll?.("[data-filter]") || []) {
+      control.addEventListener("change", () => {
+        this._filters[control.dataset.filter] = control.value;
+        this._render();
+      });
+    }
+    this.shadowRoot.querySelector("[data-clear]")?.addEventListener("click", () => { this._filters = {}; this._render(); });
+    const keys = grouped ? issueOrder([...groups.keys()], project?.status_order) : [];
+    for (const detail of this.shadowRoot.querySelectorAll?.("[data-group]") || []) {
+      detail.addEventListener("toggle", () => { this._collapsed.set(keys[Number(detail.dataset.group)], !detail.open); });
+    }
   }
 }
 
@@ -249,18 +304,19 @@ export class GitHubIssuesCardEditor extends HTMLElement {
     }
     const s = issueCopy(this._hass);
     this._form.hass = this._hass;
-    this._form.computeLabel = ({ name }) => ({ title: s.cardTitle, repository: s.repository, max_issues: s.limit, refresh_minutes: s.interval, show_labels: s.labels, group_by_status: s.group })[name] || name;
+    this._form.computeLabel = ({ name }) => ({ title: s.cardTitle, repository: s.repository, max_issues: s.limit, refresh_minutes: s.interval, show_labels: s.labels, group_by_status: s.group, show_filters: s.filters, compact: s.compact, sort_by_priority: s.sort, collapse_groups: s.collapse, show_diagnostics: s.diagnostics })[name] || name;
     if (!this._schema) this._schema = [
       { name: "title", selector: { text: {} } }, { name: "repository", selector: { text: {} } },
       { name: "max_issues", selector: { number: { min: 1, max: 100, mode: "box" } } },
       { name: "refresh_minutes", selector: { number: { min: 1, max: 60, mode: "box" } } },
       { name: "show_labels", selector: { boolean: {} } },
       { name: "group_by_status", selector: { boolean: {} } },
+      ...["show_filters", "compact", "sort_by_priority", "collapse_groups", "show_diagnostics"].map((name) => ({ name, selector: { boolean: {} } })),
     ];
     this._form.schema = this._schema;
     if (this._last !== this._config) {
       this._last = this._config;
-      this._form.data = { max_issues: 20, refresh_minutes: 5, show_labels: true, group_by_status: false, ...this._config };
+      this._form.data = { max_issues: 20, refresh_minutes: 5, show_labels: true, group_by_status: false, show_filters: true, compact: false, sort_by_priority: false, collapse_groups: false, show_diagnostics: false, ...this._config };
     }
   }
 }
