@@ -11,6 +11,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .items import GRAPHQL_URL
 from .settings import config_entry
+from .private_repositories import pat_token
 
 PROJECT_TOKEN = "projects_access_token"
 PROJECT_NUMBER = "projects_number"
@@ -32,7 +33,7 @@ query($owner: String!, $number: Int!, $after: String) {
           type
           isArchived
           content {
-            ... on Issue { number repository { nameWithOwner } }
+            ... on Issue { id number repository { nameWithOwner } }
           }
           status: fieldValueByName(name: "Status") {
             ... on ProjectV2ItemFieldSingleSelectValue { name }
@@ -192,3 +193,143 @@ async def enrich_issues(hass: HomeAssistant, issues: list[dict]) -> tuple[list[d
     except (ValueError, KeyError, TypeError, AttributeError) as err:
         code = str(err)
         return issues, {"configured": True, "error": code if code in {"project_access", "project_scope", "cannot_connect"} else "project_access"}
+
+
+# Resolve the content with the separate repository credential, not the broader classic token.
+BOARD_ISSUES_QUERY = """
+query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on Issue {
+      id number title state updatedAt
+      repository { nameWithOwner }
+      labels(first: 20) { nodes { name color } }
+    }
+  }
+}
+"""
+
+
+async def _board_issues(session: aiohttp.ClientSession, token: str, ids: list[str]) -> list[dict]:
+    async with session.post(
+        GRAPHQL_URL,
+        json={"query": BOARD_ISSUES_QUERY, "variables": {"ids": ids}},
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        timeout=aiohttp.ClientTimeout(total=25),
+        allow_redirects=False,
+    ) as response:
+        if response.status != 200:
+            raise ValueError("repository_access")
+        body = await response.json()
+    # GraphQL can return partial results with permission errors; only valid nodes are used.
+    data = body.get("data") if isinstance(body, dict) else None
+    nodes = data.get("nodes") if isinstance(data, dict) else None
+    if not isinstance(nodes, list):
+        raise ValueError("repository_access")
+    return [node for node in nodes if isinstance(node, dict)]
+
+
+async def async_project_board(hass: HomeAssistant) -> dict[str, Any]:
+    """Read only the selected project's authorized open issues; enforce repository permissions separately."""
+    credentials = project_credentials(hass)
+    token = pat_token(hass)
+    if not credentials:
+        return {"configured": False, "issues": []}
+    if not token:
+        return {"configured": True, "issues": [], "error": "no_pat"}
+    classic, owner, number = credentials
+
+    def unchanged() -> bool:
+        return project_credentials(hass) == credentials and pat_token(hass) == token
+
+    def failure(error: str) -> dict:
+        return {"configured": True, "issues": [], "error": error}
+
+    try:
+        session = async_get_clientsession(hass)
+        after = None
+        order = {}
+        title = ""
+        project_nodes = []
+        for _ in range(MAX_PAGES):
+            page = await _page(session, classic, owner, number, after)
+            if not unchanged():
+                return failure("account_changed")
+            if after is None:
+                title = str(page.get("title") or "")[:200]
+                order = project_order(page)
+            items = page["items"]
+            project_nodes.extend(items.get("nodes") or [])
+            info = items.get("pageInfo") or {}
+            if not info.get("hasNextPage"):
+                break
+            cursor = info.get("endCursor")
+            if not cursor or cursor == after:
+                return failure("project_limit")
+            after = cursor
+        else:
+            return failure("project_limit")
+
+        eligible = {}
+        hidden = 0
+        omitted = 0
+        for node in project_nodes:
+            if not isinstance(node, dict) or node.get("isArchived"):
+                continue
+            if node.get("type") == "REDACTED":
+                hidden += 1
+                continue
+            if node.get("type") != "ISSUE":
+                omitted += 1
+                continue
+            content = node.get("content") or {}
+            ident = content.get("id")
+            repo = (content.get("repository") or {}).get("nameWithOwner")
+            num = content.get("number")
+            if not isinstance(ident, str) or not isinstance(repo, str) or not isinstance(num, int):
+                hidden += 1
+                continue
+            eligible[ident] = (repo.casefold(), num, node)
+
+        rows = []
+        ids = list(eligible)
+        seen = set()
+        closed = 0
+        for start in range(0, len(ids), 50):
+            batch = ids[start : start + 50]
+            visible = await _board_issues(session, token, batch)
+            if not unchanged():
+                return failure("account_changed")
+            for node in visible:
+                ident = node.get("id")
+                if not isinstance(ident, str) or ident not in batch or ident in seen:
+                    continue
+                repo = (node.get("repository") or {}).get("nameWithOwner")
+                num = node.get("number")
+                if not isinstance(repo, str) or (repo.casefold(), num) != eligible[ident][:2]:
+                    continue
+                if node.get("state") not in ("OPEN", "CLOSED"):
+                    continue
+                seen.add(ident)
+                if node["state"] == "CLOSED":
+                    closed += 1
+                    continue
+                rows.append({
+                    "repo": repo, "number": num, "title": str(node.get("title") or ""),
+                    "state": node["state"], "updated": node.get("updatedAt"),
+                    "labels": [
+                        {"name": label.get("name", ""), "color": label.get("color", "")}
+                        for label in (node.get("labels") or {}).get("nodes") or []
+                        if isinstance(label, dict)
+                    ],
+                })
+        enriched, _, _ = match_items(rows, [eligible[ident][2] for ident in seen])
+        if not unchanged():
+            return failure("account_changed")
+        return {
+            "configured": True, "title": title, "owner": owner, "number": number,
+            "issues": sorted(enriched, key=lambda row: row.get("updated") or "", reverse=True),
+            "hidden": hidden + len(eligible) - len(seen), "omitted": omitted + closed, **order,
+        }
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError, AttributeError) as err:
+        code = str(err)
+        return failure(code if code in {"project_access", "project_scope", "cannot_connect", "repository_access"} else "project_access")

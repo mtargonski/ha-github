@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.7 - 2026-12-16
+
+### Fork preview
+- Read-only Projects tab with full-width Board, Table and List, status order, empty lanes, repository/label/status/priority/search filters and separate repository authorization. Only authorized open issues are exposed; closed, draft, PR and archived items excluded. Unpublished preview.
+
 ## 2.27.4-dev.6 - 2026-12-16
 
 ### Fork preview

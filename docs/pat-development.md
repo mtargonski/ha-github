@@ -91,3 +91,10 @@ PL: Kolejność statusów i priorytetów pochodzi z konfiguracji projektu. Filtr
 `view_mode: auto` chooses compact below 420 px, list from 420 px, and table from 820 px of card width. Explicit `list`, `compact`, `table` override auto; legacy `compact: true/false` maps to compact/list when no mode is set. `vertical` is accepted as an alias of list. `show_view_switch: true` enables an in-memory override; filters and modes are not stored in localStorage. Arbitrary label, area, status, priority and search filters apply before max_issues. No changes to backend or tokens.
 
 PL: ustaw `view_mode: auto` w konfiguracji karty po instalacji zatwierdzonego dev.6. Istniejące compact: true pozostaje kompaktowe, chyba że podasz view_mode. Przełącznik widoku nie zapisuje danych w przeglądarce. Test na desktopie, telefonie, z pustą listą i kontem bez admina. Rollback do dev.5: 2272e1f0496130a68bf496541c1f5916a982199b; ostatni potwierdzony wizualnie dev.4.1: 49a4c05ad5aef7651846246c8718166a2c498051. Nie instalować tej gałęzi przed zielonym CI i smoke testem dev.5.
+
+
+## Iteration 7 (2.27.4-dev.7): Projects panel (unpublished preview)
+
+The Projects tab reads one configured personal project. Board, Table and List are read-only and use actual configured status order. The classic PAT reads project metadata and item identifiers; the separate repository PAT resolves authorized issue content in batches. Only open issues are returned, no closed/draft/PR/archived content; hidden/omitted counts are shown. Filters remain in memory. An administrator-only WebSocket endpoint rejects non-admins; stale replies are discarded on token changes or leaving the tab. Closed content is not returned to the frontend. No mutations or token changes.
+
+PL: zakładka Projekty, widok Tablica/Tabela/Lista, filtry repozytorium/status/priorytet/etykieta/szukaj, puste kolumny. Wyłącznie autoryzowane otwarte zgłoszenia. Zamknięte, szkice, PR i archiwalne poza zakresem. Testy na żywo dopiero po dev.6. Rollback do przetestowanego instalowalnego dev.6 (SHA do uzupełnienia po promocji), obecny main dev.5 2272e1f0496130a68bf496541c1f5916a982199b.

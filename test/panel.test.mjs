@@ -471,7 +471,7 @@ test("New repository: the tab only once gh is signed in; an address to it waits 
   assert.ok(!p._tabShown("create"));
   p._hass.callWS = async () => ({ installed: true, authenticated: true, login: "juju35", error: null });
   await p._loadGh();
-  assert.deepEqual([...p._tabs()], ["owned", "myissues", "mine", "repos", "issues", "pulls", "branches", "create", "settings"]);
+  assert.deepEqual([...p._tabs()], ["owned", "myissues", "projects", "mine", "repos", "issues", "pulls", "branches", "create", "settings"]);
   // An older integration without the command: no tab
   p._hass.callWS = async () => {
     throw new Error("unknown_command");
@@ -982,4 +982,69 @@ test("My repositories displays the exact downloads total", () => {
   const p = panel();
   const html = p._kpiTilesHtml((key) => (key === "latest_release_downloads" ? 1234567 : null), true);
   assert.ok(html.includes(p._nf(false).format(1234567)));
+});
+
+
+test("projects tab renders ordered board lanes, excludes closed issues and supports all three views", async () => {
+  const p = panel();
+  p._hass.language = "pl";
+  p._hass.user = { is_admin: true, id: "admin" };
+  p._tab = "projects";
+  const host = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+  p.shadowRoot.getElementById = (id) => id === "projects" ? host : null;
+  p._hass.callWS = async (msg) => {
+    assert.equal(msg.type, "github_card/project_board");
+    return { configured: true, title: "Test", owner: "owner", number: 1, status_order: ["Backlog", "Ready", "Done"],
+      issues: [{ repo: "owner/private", number: 1, title: "<Open>", state: "OPEN", project: { status: "Backlog" }, labels: [{ name: "area:ha" }] },
+        { repo: "owner/private", number: 2, title: "Closed", state: "CLOSED", project: { status: "Done" } }] };
+  };
+  await p._loadProjectBoard();
+  assert.match(host.innerHTML, /&lt;Open&gt;/);
+  assert.match(host.innerHTML, /Ready <span>0/);
+  assert.match(host.innerHTML, /wyłącznie dostępne otwarte zgłoszenia/);
+  assert.doesNotMatch(host.innerHTML, /issues\/2|>Closed</);
+  assert.ok(host.innerHTML.indexOf("Backlog <span>") < host.innerHTML.indexOf("Done <span>"));
+  p._projectBoardMode = "table";
+  p._projectBoardFilters = { label: "area:ha" };
+  p._renderProjectBoard();
+  assert.match(host.innerHTML, /<table>/);
+  assert.match(host.innerHTML, /issues\/1/);
+  assert.doesNotMatch(host.innerHTML, /issues\/2/);
+  p._projectBoardMode = "list";
+  p._renderProjectBoard();
+  assert.match(host.innerHTML, /pb-list/);
+  assert.match(host.innerHTML, /issues\/1/);
+  p._hass.user = { is_admin: false };
+  p._renderProjectBoard();
+  assert.doesNotMatch(host.innerHTML, /owner\/private/);
+});
+
+test("project board discards a pending response after leaving the tab", async () => {
+  const p = panel();
+  p._hass.user = { is_admin: true };
+  p._tab = "projects";
+  let resolve;
+  p._hass.callWS = () => new Promise((done) => { resolve = done; });
+  const pending = p._loadProjectBoard();
+  p._tab = "owned";
+  p._clearProjectBoard();
+  resolve({ configured: true, issues: [{ title: "Private" }] });
+  await pending;
+  assert.equal(p._projectBoard, null);
+});
+
+test("projects request failure and unconfigured state render no private content", async () => {
+  const p = panel();
+  p._hass.language = "pl";
+  p._hass.user = { is_admin: true, id: "admin" };
+  p._tab = "projects";
+  const host = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+  p.shadowRoot.getElementById = (id) => id === "projects" ? host : null;
+  p._hass.callWS = async () => { throw new Error("private secret"); };
+  await p._loadProjectBoard();
+  assert.match(host.innerHTML, /Nie udało się odczytać projektu/);
+  assert.doesNotMatch(host.innerHTML, /private secret/);
+  p._hass.callWS = async () => ({ configured: false, issues: [] });
+  await p._loadProjectBoard();
+  assert.match(host.innerHTML, /Skonfiguruj token Projects/);
 });
