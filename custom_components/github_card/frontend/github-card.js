@@ -1,3 +1,45 @@
+// Presentation preferences only. No repository names, search terms or issue data.
+const DEFAULT_STATUS_ORDER = ["backlog","analysis","ready","in-progress","testing","blocked","done"];
+const ISSUE_SORTS = ["updated","created","priority","title"];
+function normalizeLaneOrder(value, fallback = []) {
+  const raw = value == null ? fallback : Array.isArray(value) ? value : String(value).split(",");
+  const values = [...new Set(raw.map(v=>String(v).trim().toLowerCase()).filter(v=>v && v.length<=80 && !/[\x00-\x1f\x7f,]/.test(v) && !v.startsWith("__")))].slice(0,30);
+  const result=[];
+  for(const value of values) { if([...result,value].join(",").length>500) break; result.push(value); }
+  return result;
+}
+function orderedLanes(values, order=[]) {
+  const ranks=new Map(normalizeLaneOrder(order).map((v,i)=>[v,i]));
+  const rank=v=>ranks.get(String(v).toLowerCase())??Infinity;
+  return [...new Set(values)].sort((a,b)=>{
+    if(a===b)return 0;
+    if(!a)return 1;if(!b)return -1;
+    if(a==="__label_conflict__")return 1;if(b==="__label_conflict__")return -1;
+    return rank(a)===rank(b)?String(a).localeCompare(String(b)):rank(a)-rank(b);
+  });
+}
+function sortIssues(rows, mode="updated", priority=()=> "") {
+  const text=(v)=>String(v??"");
+  const date=v=>Number.isFinite(Date.parse(v))?Date.parse(v):0;
+  const ranks=new Map(["critical","high","normal","medium","low"].map((v,i)=>[v,i]));
+  const pr=row=>ranks.get(text(priority(row)).toLowerCase())??99;
+  return [...rows].sort((a,b)=>{
+    let diff=mode==="title"?text(a.title).localeCompare(text(b.title),undefined,{sensitivity:"base"}):
+      mode==="created"?date(b.created)-date(a.created):mode==="priority"?pr(a)-pr(b):date(b.updated)-date(a.updated);
+    return diff || date(b.updated)-date(a.updated) || text(a.repo).localeCompare(text(b.repo)) || Number(a.number)-Number(b.number);
+  });
+}
+function normalizeBoardPreferences(value={}) {
+  return {
+    issue_board_mode:["board","table","list"].includes(value.issue_board_mode)?value.issue_board_mode:"board",
+    issue_board_state:["ALL","OPEN","CLOSED"].includes(value.issue_board_state)?value.issue_board_state:"ALL",
+    issue_board_sort:ISSUE_SORTS.includes(value.issue_board_sort)?value.issue_board_sort:"updated",
+    issue_board_order:normalizeLaneOrder(value.issue_board_order).join(","),
+    issue_board_hide_empty:value.issue_board_hide_empty===true,
+    issue_board_show_labels:value.issue_board_show_labels!==false,
+  };
+}
+
 // Safe, shared table column configuration. Only column names/prefixes are preferences.
 const TABLE_BUILTIN = ["issue","status","priority","area","state","updated","labels"];
 const ISSUE_CARD_COLUMNS = "issue,status,priority,area,updated,labels";
@@ -112,7 +154,7 @@ function pickerDefine(tag, Card, options) {
  * entity registry (platform "github", translation key, device), whatever the language.
  */
 
-const VERSION = "2.27.4-dev.10";
+const VERSION = "2.27.4-dev.11";
 
 // Material Design Icons paths.
 // The width of an element's whole text in its own font, in fractional pixels (scrollWidth is rounded).
@@ -1749,7 +1791,7 @@ const issueInt = (value, fallback, min, max) => Number.isInteger(Number(value)) 
 function issueCardConfig(config) {
   const repository = String(config.repository || "").trim();
   if (repository && !issueRepo.test(repository)) throw new Error("Repository must be owner/name");
-  return { ...config, repository, status_prefix: normalizePrefix(config.status_prefix), table_columns: normalizeIssueColumns(config.table_columns), hide_empty_columns: config.hide_empty_columns !== false, max_issues: issueInt(config.max_issues, 20, 1, 100),
+  return { ...config, repository, status_prefix: normalizePrefix(config.status_prefix), status_order: normalizeLaneOrder(config.status_order), table_columns: normalizeIssueColumns(config.table_columns), hide_empty_columns: config.hide_empty_columns !== false, max_issues: issueInt(config.max_issues, 20, 1, 100),
     refresh_minutes: issueInt(config.refresh_minutes, 5, 1, 60), show_labels: config.show_labels !== false, group_by_status: config.group_by_status === true, show_filters: config.show_filters !== false, compact: config.compact === true, view_mode: ["auto", "list", "vertical", "compact", "table"].includes(config.view_mode) ? (config.view_mode === "vertical" ? "list" : config.view_mode) : config.compact === true ? "compact" : config.compact === false ? "list" : "auto", show_view_switch: config.show_view_switch !== false, sort_by_priority: config.sort_by_priority === true, collapse_groups: config.collapse_groups === true };
 }
 
@@ -1777,7 +1819,7 @@ const labelGroup = (row, prefix = "status") => {
   return values.length > 1 ? "__label_conflict__" : values[0] || "";
 };
 const issueValue = (row, key, prefix = "status") => labelGroup(row, key === "status" ? prefix : key);
-const statusOrder = ["backlog", "analysis", "ready", "in-progress", "testing", "blocked", "done"];
+const statusOrder = DEFAULT_STATUS_ORDER;
 const priorityOrder = ["critical", "high", "normal", "low"];
 const issueLabels = (row) => (Array.isArray(row.labels) ? row.labels : []).map((label) => String(label?.name || "")).filter(Boolean);
 const issueAreas = (row) => issueLabels(row).filter((name) => name.startsWith("area:"));
@@ -1982,6 +2024,7 @@ class GitHubIssuesCard extends HTMLElement {
     const title = esc((admin && config.title) || s.title);
     const allRows = admin ? this._rows : [];
     const prefix = config.status_prefix;
+    const groupOrder = config.status_order.length ? config.status_order : prefix === "status" ? statusOrder : [];
     const groupName = value => value === "__label_conflict__" ? s.conflict : value || s.unassigned;
     // On successful refresh drop filters whose values are no longer available.
     if (admin && this._loaded && !this._busy && !this._error) {
@@ -1996,7 +2039,7 @@ class GitHubIssuesCard extends HTMLElement {
     const select = (key, title, values) => values.length ? `<label class="filter"><span>${esc(title)}</span><select data-filter="${key}"><option value="">${esc(s.all)}</option>${values.map((value) => `<option value="${esc(value)}"${this._filters[key] === value ? " selected" : ""}>${esc(key === "status" ? groupName(value) : value)}</option>`).join("")}</select></label>` : "";
     const filterHtml = admin && config.show_filters && this._loaded && !this._error && (allRows.length || hasFilters)
       ? `<div class="filters"><label class="filter search"><span>${esc(s.search)}</span><input type="search" data-filter="search" value="${esc(this._filters.search || "")}"></label>
-      ${select("status", s.groupStatus, issueOrder(allRows.map((row) => issueValue(row, "status", prefix)).filter(Boolean), prefix === "status" ? statusOrder : []))}
+      ${select("status", s.groupStatus, orderedLanes(allRows.map((row) => issueValue(row, "status", prefix)).filter(Boolean), groupOrder))}
       ${select("priority", s.priority, issueOrder(allRows.map((row) => issueValue(row, "priority")).filter(Boolean), priorityOrder))}
       ${select("area", s.area, issueOrder(allRows.flatMap(issueAreas)))}
       ${select("label", s.label, issueOrder(allRows.flatMap(issueLabels)))}
@@ -2038,7 +2081,7 @@ class GitHubIssuesCard extends HTMLElement {
       if (!groups.has(status)) groups.set(status, []);
       groups.get(status).push(row);
     }
-    const items = grouped ? issueOrder([...groups.keys()], prefix === "status" ? statusOrder : [])
+    const items = grouped ? orderedLanes([...groups.keys()], groupOrder)
       .map((key, index) => {
         const group = groups.get(key);
         const open = this._collapsed.has(key) ? !this._collapsed.get(key) : !config.collapse_groups;
@@ -2073,7 +2116,7 @@ class GitHubIssuesCard extends HTMLElement {
       });
     }
     this.shadowRoot.querySelector("[data-clear]")?.addEventListener("click", () => { this._filters = {}; this._render(); });
-    const keys = grouped ? issueOrder([...groups.keys()], prefix === "status" ? statusOrder : []) : [];
+    const keys = grouped ? orderedLanes([...groups.keys()], groupOrder) : [];
     for (const detail of this.shadowRoot.querySelectorAll?.("[data-group]") || []) {
       detail.addEventListener("toggle", () => { this._collapsed.set(keys[Number(detail.dataset.group)], !detail.open); });
     }
@@ -2097,21 +2140,21 @@ class GitHubIssuesCardEditor extends HTMLElement {
     }
     const s = issueCopy(this._hass);
     this._form.hass = this._hass;
-    this._form.computeLabel = ({ name }) => ({ title: s.cardTitle, repository: s.repository, max_issues: s.limit, refresh_minutes: s.interval, show_labels: s.labels, group_by_status: s.group, status_prefix: s.prefix, show_filters: s.filters, compact: s.compact, sort_by_priority: s.sort, collapse_groups: s.collapse, view_mode: s.viewMode, show_view_switch: s.showViewSwitch, table_columns: s.tableColumns, hide_empty_columns: s.hideEmptyColumns })[name] || name;
+    this._form.computeLabel = ({ name }) => ({ title: s.cardTitle, repository: s.repository, max_issues: s.limit, refresh_minutes: s.interval, show_labels: s.labels, group_by_status: s.group, status_prefix: s.prefix, status_order: s === ISSUES_COPY.pl ? "Kolejność grup (wartości po przecinku)" : "Group order (comma-separated values)", show_filters: s.filters, compact: s.compact, sort_by_priority: s.sort, collapse_groups: s.collapse, view_mode: s.viewMode, show_view_switch: s.showViewSwitch, table_columns: s.tableColumns, hide_empty_columns: s.hideEmptyColumns })[name] || name;
     if (this._schemaLanguage !== s) { this._schemaLanguage = s; this._schema = [
       { name: "title", selector: { text: {} } }, { name: "repository", selector: { text: {} } },
       { name: "max_issues", selector: { number: { min: 1, max: 100, mode: "box" } } },
       { name: "refresh_minutes", selector: { number: { min: 1, max: 60, mode: "box" } } },
       { name: "show_labels", selector: { boolean: {} } },
       { name: "table_columns", selector: { text: {} } }, { name: "hide_empty_columns", selector: { boolean: {} } },
-      { name: "group_by_status", selector: { boolean: {} } }, { name: "status_prefix", selector: { text: {} } },
+      { name: "group_by_status", selector: { boolean: {} } }, { name: "status_prefix", selector: { text: {} } }, { name: "status_order", selector: { text: {} } },
       { name: "view_mode", selector: { select: { options: [{value:"auto",label:s.auto},{value:"list",label:s.vertical},{value:"compact",label:s.compactView},{value:"table",label:s.table}], mode:"dropdown" } } },
       ...["show_filters", "sort_by_priority", "collapse_groups", "show_view_switch"].map((name) => ({ name, selector: { boolean: {} } })),
     ]; }
     this._form.schema = this._schema;
     if (this._last !== this._config) {
       this._last = this._config;
-      this._form.data = { max_issues: 20, refresh_minutes: 5, show_labels: true, group_by_status: false, status_prefix: "status", show_filters: true, compact: false, sort_by_priority: false, collapse_groups: false, show_view_switch: true, ...this._config, table_columns: normalizeIssueColumns(this._config.table_columns).join(","), hide_empty_columns: this._config.hide_empty_columns !== false, view_mode: issueCardConfig(this._config).view_mode };
+      this._form.data = { max_issues: 20, refresh_minutes: 5, show_labels: true, group_by_status: false, status_prefix: "status", show_filters: true, compact: false, sort_by_priority: false, collapse_groups: false, show_view_switch: true, ...this._config, table_columns: normalizeIssueColumns(this._config.table_columns).join(","), status_order: normalizeLaneOrder(this._config.status_order).join(","), hide_empty_columns: this._config.hide_empty_columns !== false, view_mode: issueCardConfig(this._config).view_mode };
     }
   }
 }

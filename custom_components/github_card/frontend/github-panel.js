@@ -1,3 +1,45 @@
+// Presentation preferences only. No repository names, search terms or issue data.
+const DEFAULT_STATUS_ORDER = ["backlog","analysis","ready","in-progress","testing","blocked","done"];
+const ISSUE_SORTS = ["updated","created","priority","title"];
+function normalizeLaneOrder(value, fallback = []) {
+  const raw = value == null ? fallback : Array.isArray(value) ? value : String(value).split(",");
+  const values = [...new Set(raw.map(v=>String(v).trim().toLowerCase()).filter(v=>v && v.length<=80 && !/[\x00-\x1f\x7f,]/.test(v) && !v.startsWith("__")))].slice(0,30);
+  const result=[];
+  for(const value of values) { if([...result,value].join(",").length>500) break; result.push(value); }
+  return result;
+}
+function orderedLanes(values, order=[]) {
+  const ranks=new Map(normalizeLaneOrder(order).map((v,i)=>[v,i]));
+  const rank=v=>ranks.get(String(v).toLowerCase())??Infinity;
+  return [...new Set(values)].sort((a,b)=>{
+    if(a===b)return 0;
+    if(!a)return 1;if(!b)return -1;
+    if(a==="__label_conflict__")return 1;if(b==="__label_conflict__")return -1;
+    return rank(a)===rank(b)?String(a).localeCompare(String(b)):rank(a)-rank(b);
+  });
+}
+function sortIssues(rows, mode="updated", priority=()=> "") {
+  const text=(v)=>String(v??"");
+  const date=v=>Number.isFinite(Date.parse(v))?Date.parse(v):0;
+  const ranks=new Map(["critical","high","normal","medium","low"].map((v,i)=>[v,i]));
+  const pr=row=>ranks.get(text(priority(row)).toLowerCase())??99;
+  return [...rows].sort((a,b)=>{
+    let diff=mode==="title"?text(a.title).localeCompare(text(b.title),undefined,{sensitivity:"base"}):
+      mode==="created"?date(b.created)-date(a.created):mode==="priority"?pr(a)-pr(b):date(b.updated)-date(a.updated);
+    return diff || date(b.updated)-date(a.updated) || text(a.repo).localeCompare(text(b.repo)) || Number(a.number)-Number(b.number);
+  });
+}
+function normalizeBoardPreferences(value={}) {
+  return {
+    issue_board_mode:["board","table","list"].includes(value.issue_board_mode)?value.issue_board_mode:"board",
+    issue_board_state:["ALL","OPEN","CLOSED"].includes(value.issue_board_state)?value.issue_board_state:"ALL",
+    issue_board_sort:ISSUE_SORTS.includes(value.issue_board_sort)?value.issue_board_sort:"updated",
+    issue_board_order:normalizeLaneOrder(value.issue_board_order).join(","),
+    issue_board_hide_empty:value.issue_board_hide_empty===true,
+    issue_board_show_labels:value.issue_board_show_labels!==false,
+  };
+}
+
 // Safe, shared table column configuration. Only column names/prefixes are preferences.
 const TABLE_BUILTIN = ["issue","status","priority","area","state","updated","labels"];
 const ISSUE_CARD_COLUMNS = "issue,status,priority,area,updated,labels";
@@ -63,7 +105,7 @@ function issueColumnTitle(key, copy) {
  *   notifications, and the title bar hidden (the tabs and the menu button stay).
  */
 
-const GITHUB_PANEL_VERSION = "2.27.4-dev.10";
+const GITHUB_PANEL_VERSION = "2.27.4-dev.11";
 // No Activity tab since 2.3.0: the Repositories tab shows the same; /github-config/activity opens Repositories.
 // Your own first (repositories, issues, pull requests), then the followed repositories of other accounts and theirs
 const GITHUB_PANEL_TABS = ["owned", "myissues", "issuesboard", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
@@ -1907,7 +1949,13 @@ const GITHUB_PANEL_STYLE = `
     .pb-filters { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin:16px 0; }
     .pb-filter { display:grid; gap:4px; min-width:110px; flex:1; font-size:12px; }
     .pb-filter input,.pb-filter select { box-sizing:border-box; width:100%; min-width:0; font:inherit; font-size:14px; color:var(--primary-text-color); background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px; }
-    .pb-modes { display:flex; gap:8px; }
+    .pb-modes { display:flex; flex-wrap:wrap; gap:8px; }
+    .pb-preferences { margin-top:16px; border-top:1px solid var(--divider-color); padding-top:12px; }
+    .pb-preferences summary { cursor:pointer; font-weight:600; }
+    .pb-pref-actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:12px 0; }
+    .pb-pref-actions label { display:flex; align-items:center; gap:5px; }
+    @media (max-width:600px) { .pb-filter { min-width:140px; } .pb-board { grid-auto-columns:minmax(210px,82vw); scroll-snap-type:x proximity; } .pb-lane { scroll-snap-align:start; } .pb-pref-actions { align-items:flex-start; } }
+    .pb-preferences button:focus-visible,.pb-item:focus-visible { outline:2px solid var(--primary-color); outline-offset:2px; }
     .pb-modes [aria-pressed=true] { border-color:var(--gh-accent); color:var(--gh-accent); font-weight:600; }
     .pb-board { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(240px,1fr); gap:12px; overflow-x:auto; padding-bottom:12px; align-items:start; }
     .pb-lane { background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:10px; min-width:0; }
@@ -2218,10 +2266,17 @@ class GitHubPanel extends HTMLElement {
     const head = !first && (Boolean(hass?.themes?.darkMode) !== Boolean(this._hass?.themes?.darkMode) || Date.now() - (this._headAt || 0) > 30000);
     this._hass = hass;
     if (identityChanged) {
+      if (!first) this._settings = null;
+      this._boardPrefs = undefined;
+      this._boardPrefsResult = "";
+      this._boardPrefsBusy = false;
+      this._boardPrefsOpen = false;
+      this._issueBoardMode = undefined;
       this._boardPrefix = undefined;
       this._boardColumns = undefined;
       this._boardPrefixError = false;
       this._clearIssueBoard();
+      if (!first && hass?.user?.is_admin === true) this._loadSettings();
       if (!first && this._tab === "issuesboard") this._loadIssueBoard();
     }
     if (this._menu) this._menu.hass = hass;
@@ -2425,12 +2480,16 @@ class GitHubPanel extends HTMLElement {
   }
 
   async _loadSettings() {
+    const hass = this._hass;
+    const current = () => this._hass?.user?.id === hass?.user?.id && this._hass?.user?.is_admin === hass?.user?.is_admin && this._hass?.connection === hass?.connection;
     try {
-      const response = await this._hass.callWS({ type: "github_card/settings" });
+      const response = await hass.callWS({ type: "github_card/settings" });
+      if (!current()) return;
       this._settings = response.settings;
       this._workflowStatus = response.workflow_status;
       this._workflowDiagnostics = response.workflow_diagnostics;
     } catch (_err) {
+      if (!current()) return;
       this._settings = this._settings || { filter: "", suggest_starred: true, ignore_archived: false, notify_issues: false, notify_pulls: false, notify_releases: false, refresh_minutes: 15 };
       this._loadFailed = true;
     }
@@ -2439,7 +2498,10 @@ class GitHubPanel extends HTMLElement {
     this._renderCreate();
     this._renderBranches();
     this._renderOwned();
-    if (this._tab === "issuesboard") this._renderIssueBoard();
+    if (this._tab === "issuesboard") {
+      if (this._boardRequestedState && this._boardRequestedState !== this._boardPreferences().issue_board_state) this._loadIssueBoard();
+      else this._renderIssueBoard();
+    }
   }
 
   // ── Tabs ──
@@ -3921,7 +3983,7 @@ const labelGroup = (row, prefix) => {
   const values = [...new Set(boardLabels(row).filter(name => name.toLowerCase().startsWith(start)).map(name => name.slice(start.length).trim()).filter(Boolean))];
   return values.length > 1 ? "__label_conflict__" : values[0] || "";
 };
-const defaultStatusOrder = ["backlog","analysis","ready","in-progress","testing","blocked","done"];
+const defaultStatusOrder = DEFAULT_STATUS_ORDER;
 const boardIssueName = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 function issueBoardOrder(values, configured = []) {
@@ -3935,10 +3997,48 @@ function issueBoardFilter(rows, filters = {}, prefix = "status") {
     && (!filters.status || filters.status === boardValue(row, prefix))
     && (!filters.priority || filters.priority === boardValue(row, "priority"))
     && (!filters.label || boardLabels(row).includes(filters.label))
+    && (!filters.area || boardLabels(row).includes(filters.area))
     && (!search || [row.title, row.repo, "#" + row.number, ...boardLabels(row)].join(" ").toLowerCase().includes(search)));
 }
 
 class GitHubPanelIssuesBoard {
+  _boardPreferences() {
+    return normalizeBoardPreferences({...this._settings,...this._boardPrefs,
+      issue_board_mode:this._issueBoardMode ?? this._boardPrefs?.issue_board_mode ?? this._settings?.issue_board_mode,
+      issue_board_state:this._issueBoardState ?? this._boardPrefs?.issue_board_state ?? this._settings?.issue_board_state});
+  }
+
+  async _saveBoardPreferences() {
+    if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard" || this._boardPrefsBusy) return;
+    const hass = this._hass, identity = hass.user.id;
+    const prefs = this._boardPreferences();
+    this._boardPrefs = {...prefs};
+    this._boardPrefsBusy = true;
+    this._boardPrefsResult = "";
+    this._renderIssueBoard();
+    try {
+      const result = await hass.callWS({type:"github_card/update_settings", ...prefs});
+      if (this._hass?.user?.id !== identity || this._hass?.user?.is_admin !== true || this._hass?.connection !== hass.connection) return;
+      if (!result?.ok) throw new Error("not_saved");
+      this._settings = {...this._settings,...result.settings};
+      this._boardPrefsResult = "saved";
+    } catch {
+      if (this._hass?.user?.id === identity && this._hass?.user?.is_admin === true) this._boardPrefsResult = "error";
+    } finally {
+      if (this._hass?.user?.id === identity && this._hass?.user?.is_admin === true) {
+        this._boardPrefsBusy = false;
+        if (this._tab === "issuesboard") this._renderIssueBoard();
+      }
+    }
+  }
+
+  _setBoardPreference(key,value) {
+    this._boardPrefs ||= {};
+    this._boardPrefs[key] = value;
+    this._boardPrefsResult = "";
+    this._renderIssueBoard();
+  }
+
   async _saveBoardPrefix(value) {
     if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard") return;
     const prefix = normalizePrefix(value);
@@ -3985,18 +4085,22 @@ class GitHubPanelIssuesBoard {
     this._issueBoardBusy = false;
     this._issueBoardFilters = {};
     this._issueBoardRepo = "";
-    this._issueBoardState = "ALL";
+    this._issueBoardState = undefined;
+    this._boardRequestedState = undefined;
+    this._boardPrefsResult = "";
     this._renderIssueBoard();
   }
 
   async _loadIssueBoard(refresh = false) {
     if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard") return;
     const seq = (this._issueBoardSeq = (this._issueBoardSeq || 0) + 1);
+    const requestedState = this._boardPreferences().issue_board_state;
+    this._boardRequestedState = requestedState;
     this._issueBoardBusy = true;
     this._issueBoard = null;
     this._renderIssueBoard();
     try {
-      const result = await this._hass.callWS({ type: "github_card/dashboard_issues", repository: this._issueBoardRepo || "", refresh, include_catalog: true, board_state: this._issueBoardState || "ALL" });
+      const result = await this._hass.callWS({ type: "github_card/dashboard_issues", repository: this._issueBoardRepo || "", refresh, include_catalog: true, board_state: requestedState });
       if (seq !== this._issueBoardSeq || this._tab !== "issuesboard" || this._hass?.user?.is_admin !== true) return;
       this._issueBoard = result;
     } catch {
@@ -4020,38 +4124,51 @@ class GitHubPanelIssuesBoard {
     const prefix = normalizePrefix(this._boardPrefix ?? this._settings?.issue_board_prefix);
     const groupName = value => value === "__label_conflict__" ? s.conflict : value || s.unassigned;
     const all = (!data.error && Array.isArray(data.issues) ? data.issues : []).filter((row) => row && (!row.state || ["OPEN","CLOSED"].includes(row.state)) && boardIssueName.test(row.repo || "") && Number.isSafeInteger(row.number) && row.number > 0);
-    const mode = ["table", "list"].includes(this._issueBoardMode) ? this._issueBoardMode : "board";
+    const prefs = this._boardPreferences();
+    const mode = prefs.issue_board_mode;
+    const configured = normalizeLaneOrder(prefs.issue_board_order, []);
+    const laneOrder = configured.length ? configured : prefix === "status" ? defaultStatusOrder : [];
+    const pl = this._lang() === "pl";
+    const tr = (en, polish) => pl ? polish : en;
     const availableRepos = issueBoardOrder([...(Array.isArray(data.repositories) ? data.repositories.filter(name => boardIssueName.test(name)) : []), ...all.map(row => row.repo)]);
     const scope = this._issueBoardRepo || "";
-    const state = this._issueBoardState || "ALL";
-    const columns = visibleIssueColumns(normalizeIssueColumns(this._boardColumns ?? this._settings?.issue_board_columns, ISSUE_BOARD_COLUMNS), all, prefix);
+    const state = prefs.issue_board_state;
+    const columns = visibleIssueColumns(normalizeIssueColumns(this._boardColumns ?? this._settings?.issue_board_columns, ISSUE_BOARD_COLUMNS), all, prefix, true, prefs.issue_board_show_labels);
     const catalogLabels = Object.entries(data.error ? {} : data.label_catalog || {}).filter(([repo]) => !filters.repo || filters.repo === repo).flatMap(([, labels]) => Array.isArray(labels) ? labels : []);
     const catalogGroups = catalogLabels.map(label => labelGroup({labels:[label]}, prefix)).filter(Boolean);
     const choices = {
       repo: issueBoardOrder(all.map((row) => row.repo)),
-      status: issueBoardOrder([...catalogGroups, ...all.map((row) => boardValue(row, prefix)).filter(Boolean)], prefix === "status" ? defaultStatusOrder : []),
+      status: orderedLanes([...catalogGroups, ...all.map((row) => boardValue(row, prefix)).filter(Boolean)], laneOrder),
+      area: issueBoardOrder(all.flatMap(row=>boardLabels(row).filter(label=>label.toLowerCase().startsWith("area:")))),
       priority: issueBoardOrder(all.map((row) => boardValue(row, "priority")).filter(Boolean), ["critical","high","normal","low"]),
       label: issueBoardOrder(all.flatMap(boardLabels)),
     };
     if (!data.error) for (const key of Object.keys(choices)) {
       if (filters[key] && !choices[key].includes(filters[key])) delete filters[key];
     }
-    const rows = issueBoardFilter(all, filters, prefix);
+    const rows = sortIssues(issueBoardFilter(all, filters, prefix), prefs.issue_board_sort, row=>boardValue(row,"priority"));
     const dropdown = (key, title, values) => `<label class="pb-filter"><span>${esc(title)}</span><select data-pb-filter="${key}"><option value="">${esc(s.all)}</option>${values.map(([value, name]) => `<option value="${esc(value)}"${filters[key] === value ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
     const option = (key, title) => dropdown(key, title, choices[key].map((value) => [value, key === "status" ? groupName(value) : value]));
+    const sortChoices = [["updated",s.updated],["created",tr("Created","Utworzenie")],["priority",s.priority],["title",tr("Title","Tytuł")]];
+    const preferences = `<details class="pb-preferences"${this._boardPrefsOpen?" open":""}><summary>${esc(tr("View preferences","Ustawienia widoku"))}</summary>
+      <div class="pb-filters"><label class="pb-filter"><span>${esc(tr("Lane order (comma-separated values; blank = default)","Kolejność kolumn (wartości po przecinku; puste = domyślna)"))}</span><input data-pb-pref="issue_board_order" maxlength="500" value="${esc(prefs.issue_board_order)}" placeholder="${esc(prefix==="status"?defaultStatusOrder.join(","):"")}"></label>
+      <label class="pb-filter"><span>${esc(tr("Sort issues","Sortuj zgłoszenia"))}</span><select data-pb-pref="issue_board_sort">${sortChoices.map(([key,title])=>`<option value="${key}"${prefs.issue_board_sort===key?" selected":""}>${esc(title)}</option>`).join("")}</select></label></div>
+      <div class="pb-pref-actions"><label><input type="checkbox" data-pb-pref="issue_board_hide_empty"${prefs.issue_board_hide_empty?" checked":""}> ${esc(tr("Hide empty lanes","Ukryj puste kolumny"))}</label><label><input type="checkbox" data-pb-pref="issue_board_show_labels"${prefs.issue_board_show_labels?" checked":""}> ${esc(tr("Show labels","Pokaż etykiety"))}</label>
+      <button class="act quiet" data-pb-save-defaults${this._boardPrefsBusy?" disabled":""}>${esc(tr("Save as default","Zapisz jako domyślne"))}</button></div>
+      <small>${esc(tr("Saves layout, issue state, lane order, sorting and label visibility for all administrators. Repository and filters are not saved.","Zapisuje układ, stan zgłoszeń, kolejność kolumn, sortowanie i widoczność etykiet dla administratorów. Repozytorium i filtry nie są zapisywane."))}</small>
+      ${this._boardPrefsResult?`<p role="status">${esc(this._boardPrefsResult==="saved"?tr("Preferences saved","Zapisano ustawienia"):tr("Could not save preferences","Nie zapisano ustawień"))}</p>`:""}</details>`;
     const header = `<div class="card cbody pb-header"><div class="pb-title"><h2>${esc(s.title)}</h2><span>${rows.length}/${Math.max(all.length, Number(data.total) || 0)}</span><span class="grow"></span>
       <button class="act quiet" data-pb-refresh>${githubPanelIcon("refresh")}${esc(s.refresh)}</button></div>
       <div class="pb-filters"><label class="pb-filter"><span>${esc(s.scope)}</span><select data-pb-scope><option value="">${esc(s.all)}</option>${availableRepos.map(repo => `<option value="${esc(repo)}"${scope === repo ? " selected" : ""}>${esc(repo)}</option>`).join("")}</select></label><label class="pb-filter"><span>${esc(s.state)}</span><select data-pb-state>${[["ALL",s.all],["OPEN",s.open],["CLOSED",s.closed]].map(([key,title]) => `<option value="${key}"${state===key?" selected":""}>${esc(title)}</option>`).join("")}</select></label></div>
       ${!data.error ? `<div class="pb-filters"><label class="pb-filter"><span>${esc(s.search)}</span><input type="search" data-pb-filter="search" value="${esc(filters.search || "")}"></label>
-      <label class="pb-filter"><span>${esc(s.prefix)}</span><input data-pb-prefix value="${esc(prefix)}" maxlength="40"></label>${option("status", s.status)}${option("priority", s.priority)}${option("label", s.label)}
+      <label class="pb-filter"><span>${esc(s.prefix)}</span><input data-pb-prefix value="${esc(prefix)}" maxlength="40"></label>${option("status", s.status)}${option("priority", s.priority)}${option("area", s.area)}${option("label", s.label)}
       <button class="act quiet" data-pb-clear>${esc(s.clear)}</button></div>
       <div class="pb-modes"><button class="act quiet" data-pb-mode="board" aria-pressed="${mode === "board"}">${esc(s.board)}</button><button class="act quiet" data-pb-mode="table" aria-pressed="${mode === "table"}">${esc(s.table)}</button><button class="act quiet" data-pb-mode="list" aria-pressed="${mode === "list"}">${esc(s.list)}</button></div>${mode === "table" ? `<label class="pb-filter"><span>${esc(s.columns)} · ${esc(s.columnHelp)}</span><input data-pb-columns maxlength="500" value="${esc(normalizeIssueColumns(this._boardColumns ?? this._settings?.issue_board_columns, ISSUE_BOARD_COLUMNS).join(","))}"></label>` : ""}` : ""}
-      ${this._boardPrefixError ? `<p role="status" class="note">${esc(s.saveError)}</p>` : ""}${data.warning || data.truncated || data.catalog_limited || Number(data.total) > all.length ? `<p class="note">${esc(s.limited)}</p>` : ""}</div>`;
+      ${!data.error ? preferences : ""}${this._boardPrefixError ? `<p role="status" class="note">${esc(s.saveError)}</p>` : ""}${data.warning || data.truncated || data.catalog_limited || Number(data.total) > all.length ? `<p class="note">${esc(s.limited)}</p>` : ""}</div>`;
     const link = (row) => "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
-    const labels = (row) => boardLabels(row).map((label) => `<span class="pb-tag">${esc(label)}</span>`).join("");
+    const labels = (row) => !prefs.issue_board_show_labels ? "" : boardLabels(row).map((label) => `<span class="pb-tag">${esc(label)}</span>`).join("");
     const tile = (row) => `<a class="pb-item" href="${esc(link(row))}" target="_blank" rel="noopener noreferrer"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number} · ${esc(groupName(boardValue(row, prefix)))} · ${esc(row.state === "CLOSED" ? s.closed : s.open)}</small><div class="pb-tags">${labels(row)}</div></a>`;
-    const configured = prefix === "status" ? defaultStatusOrder : [];
-    const statuses = issueBoardOrder([...(filters.status ? [filters.status] : [...catalogGroups, ...all.filter(row => !filters.repo || row.repo === filters.repo).map(row => boardValue(row, prefix))]), ...rows.map((row) => boardValue(row, prefix))], configured);
+    const statuses = orderedLanes([...(filters.status ? [filters.status] : [...catalogGroups, ...all.filter(row => !filters.repo || row.repo === filters.repo).map(row => boardValue(row, prefix))]), ...rows.map((row) => boardValue(row, prefix))], laneOrder).filter(status=>!prefs.issue_board_hide_empty || rows.some(row=>boardValue(row,prefix)===status));
     const board = `<div class="pb-board">${statuses.map((status) => {
       const group = rows.filter((row) => boardValue(row, prefix) === status);
       return `<section class="pb-lane"><h3>${esc(groupName(status))} <span>${group.length}</span></h3>${group.map(tile).join("")}</section>`;
@@ -4066,13 +4183,16 @@ class GitHubPanelIssuesBoard {
     const table = `<div class="card pb-table" style="--issue-table-min:${Math.max(400,columns.length*120)}px"><table><colgroup>${columns.map(key=>`<col${key==="issue"?' style="width:40%"':""}>`).join("")}</colgroup><thead><tr>${columns.map(key=>`<th>${esc(issueColumnTitle(key,s))}</th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(key=>`<td>${cell(row,key)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
     host.innerHTML = header + (data.error ? `<div class="card cbody">${esc(s.unavailable)} (${esc(data.error)})</div>` : (rows.length || (mode === "board" && statuses.length) ? (mode === "board" ? board : mode === "list" ? list : table) : `<div class="card cbody">${esc(s.empty)}</div>`));
     host.querySelector("[data-pb-scope]")?.addEventListener("change", event => { this._issueBoardRepo = event.target.value; this._issueBoardFilters = {}; this._loadIssueBoard(); });
-    host.querySelector("[data-pb-state]")?.addEventListener("change", event => { this._issueBoardState = event.target.value; this._issueBoardFilters = {}; this._loadIssueBoard(); });
+    host.querySelector("[data-pb-state]")?.addEventListener("change", event => { this._issueBoardState = event.target.value; this._boardPrefsResult = ""; this._issueBoardFilters = {}; this._loadIssueBoard(); });
+    host.querySelector(".pb-preferences")?.addEventListener("toggle", event => { this._boardPrefsOpen = event.target.open; });
+    for (const control of host.querySelectorAll?.("[data-pb-pref]") || []) control.addEventListener("change", () => this._setBoardPreference(control.dataset.pbPref, control.type==="checkbox"?control.checked:control.value));
+    host.querySelector("[data-pb-save-defaults]")?.addEventListener("click", () => this._saveBoardPreferences());
     host.querySelector("[data-pb-columns]")?.addEventListener("change", event => this._saveBoardColumns(event.target.value));
     host.querySelector("[data-pb-prefix]")?.addEventListener("change", (event) => this._saveBoardPrefix(event.target.value));
     host.querySelector("[data-pb-refresh]")?.addEventListener("click", () => this._loadIssueBoard(true));
     host.querySelector("[data-pb-clear]")?.addEventListener("click", () => { this._issueBoardFilters = {}; this._renderIssueBoard(); });
     for (const control of host.querySelectorAll?.("[data-pb-filter]") || []) control.addEventListener("change", () => { filters[control.dataset.pbFilter] = control.value; this._renderIssueBoard(); });
-    for (const control of host.querySelectorAll?.("[data-pb-mode]") || []) control.addEventListener("click", () => { this._issueBoardMode = control.dataset.pbMode; this._renderIssueBoard(); });
+    for (const control of host.querySelectorAll?.("[data-pb-mode]") || []) control.addEventListener("click", () => { this._issueBoardMode = control.dataset.pbMode; this._boardPrefsResult = ""; this._renderIssueBoard(); });
   }
 }
 
