@@ -38,7 +38,7 @@ class GitHubCardConfigFlow(ConfigFlow, domain=DOMAIN):
                 data.pop(PAT_KEY, None)
                 if token:
                     data[PAT_KEY] = token
-                return self.async_update_reload_and_abort(entry, data=data)
+                return self.async_update_and_abort(entry, data=data)
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=vol.Schema(
