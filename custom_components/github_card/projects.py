@@ -23,6 +23,9 @@ query($owner: String!, $number: Int!, $after: String) {
   user(login: $owner) {
     projectV2(number: $number) {
       title
+      fields(first: 50) {
+        nodes { ... on ProjectV2SingleSelectField { name options { name } } }
+      }
       items(first: 50, after: $after) {
         pageInfo { hasNextPage endCursor }
         nodes {
@@ -36,6 +39,16 @@ query($owner: String!, $number: Int!, $after: String) {
           }
           priority: fieldValueByName(name: "Priority") {
             ... on ProjectV2ItemFieldSingleSelectValue { name }
+          }
+          iteration: fieldValueByName(name: "Iteration") {
+            ... on ProjectV2ItemFieldIterationValue { title }
+          }
+          target_date: fieldValueByName(name: "Target date") {
+            ... on ProjectV2ItemFieldDateValue { date }
+          }
+          package: fieldValueByName(name: "Package") {
+            ... on ProjectV2ItemFieldSingleSelectValue { name }
+            ... on ProjectV2ItemFieldTextValue { text }
           }
         }
       }
@@ -116,8 +129,10 @@ def match_items(issues: list[dict], nodes: list[dict]) -> tuple[list[dict], int,
             redacted += 1
             continue
         values = {}
-        for key in ("status", "priority"):
-            value = (node.get(key) or {}).get("name")
+        for key, attributes in (("status", ("name",)), ("priority", ("name",)), ("iteration", ("title",)),
+                                ("target_date", ("date",)), ("package", ("name", "text"))):
+            field = node.get(key) or {}
+            value = next((field.get(attr) for attr in attributes if field.get(attr)), None)
             if isinstance(value, str) and value:
                 values[key] = value[:200]
         fields[(repo.casefold(), number)] = values
@@ -133,6 +148,19 @@ def match_items(issues: list[dict], nodes: list[dict]) -> tuple[list[dict], int,
     return result, matched, redacted
 
 
+def project_order(project: dict) -> dict[str, list[str]]:
+    """Preserve the order of options in the actual project's field configuration."""
+    result = {}
+    for field in (project.get("fields") or {}).get("nodes") or []:
+        if not isinstance(field, dict) or field.get("name") not in ("Status", "Priority"):
+            continue
+        options = [option["name"][:200] for option in field.get("options") or []
+                   if isinstance(option, dict) and isinstance(option.get("name"), str) and option["name"]]
+        if options:
+            result[field["name"].lower() + "_order"] = options
+    return result
+
+
 async def enrich_issues(hass: HomeAssistant, issues: list[dict]) -> tuple[list[dict], dict[str, Any]]:
     """Read selected project on demand. No cache, title/body or unauthorized content is exposed."""
     credentials = project_credentials(hass)
@@ -141,18 +169,21 @@ async def enrich_issues(hass: HomeAssistant, issues: list[dict]) -> tuple[list[d
     token, owner, number = credentials
     nodes = []
     after = None
+    order = {}
     try:
         session = async_get_clientsession(hass)
         for _ in range(MAX_PAGES):
             project = await _page(session, token, owner, number, after)
             if project_credentials(hass) != credentials:
                 return issues, {"configured": True, "error": "account_changed"}
+            if after is None:
+                order = project_order(project)
             items = project["items"]
             nodes.extend(items.get("nodes") or [])
             info = items.get("pageInfo") or {}
             if not info.get("hasNextPage"):
                 rows, matched, redacted = match_items(issues, nodes)
-                return rows, {"configured": True, "matched": matched, "redacted": redacted}
+                return rows, {"configured": True, "matched": matched, "redacted": redacted, **order}
             cursor = info.get("endCursor")
             if not cursor or cursor == after:
                 break
