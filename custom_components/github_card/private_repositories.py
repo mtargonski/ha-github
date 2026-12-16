@@ -250,12 +250,9 @@ def merge_todo(public: Items, private: PrivateOwned) -> dict[str, Any]:
             for kind in ("issues", "pulls")
         }
     }
-    result["pat_truncated"] = any(
-        name.casefold() in eligible
-        and (
-            counts["issues"] > sum(row["repo"] == name for row in private.items.issues)
-            or counts["pulls"] > sum(row["repo"] == name for row in private.items.pulls)
-        )
+    result["pat_truncated"] = sum(
+        max(0, counts["issues"] - sum(row["repo"] == name for row in private.items.issues))
         for name, counts in private.items.totals.items()
+        if name.casefold() in eligible
     )
     return result
