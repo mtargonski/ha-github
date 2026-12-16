@@ -2,7 +2,7 @@ name: Build installable development source
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/projects-scopes]
+    branches: [main, feature/projects-view]
     paths:
       - 'src/**'
       - 'scripts/**'
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'mtargonski/ha-github' && (github.ref_name == 'main' || github.ref_name == 'feature/projects-scopes')
+    if: github.repository == 'mtargonski/ha-github' && (github.ref_name == 'main' || github.ref_name == 'feature/projects-view')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -31,15 +31,15 @@ jobs:
       - run: npm ci
       - run: npm run check
       - name: Test frontend card and panel
-        if: github.ref_name == 'feature/projects-scopes'
+        if: github.ref_name == 'feature/projects-view'
         run: node --test test/issues-card.test.mjs test/panel.test.mjs
       - name: Set up Python for the PAT preview
-        if: github.ref_name == 'feature/projects-scopes'
+        if: github.ref_name == 'feature/projects-view'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.14'
       - name: Test PAT and existing OAuth paths before publishing the preview
-        if: github.ref_name == 'feature/projects-scopes'
+        if: github.ref_name == 'feature/projects-view'
         run: |
           pip install -r requirements_test.txt
           python -m pytest -q tests/test_projects.py tests/test_pat.py tests/test_init.py tests/test_items.py
@@ -55,12 +55,12 @@ jobs:
           git commit -m "chore: build installable development source"
           git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
       - name: Promote validated Projects preview to fork main
-        if: github.ref_name == 'feature/projects-scopes'
+        if: github.ref_name == 'feature/projects-view'
         run: |
           # One-time promotion, only if the previously working main is untouched.
           # Never force-push and never publish a release or upstream PR.
-          test "$(jq -r .version custom_components/github_card/manifest.json)" = "2.27.4-dev.4.1" || exit 0
-          BASELINE="98ef3799708c7a729149e75e8b71410f5ce991cc"
+          test "$(jq -r .version custom_components/github_card/manifest.json)" = "2.27.4-dev.5" || exit 0
+          BASELINE="49a4c05ad5aef7651846246c8718166a2c498051"
           git fetch origin main
           if [ "$(git rev-parse FETCH_HEAD)" != "$BASELINE" ]; then
             echo "::notice::Main has moved; skipping automatic preview promotion."
