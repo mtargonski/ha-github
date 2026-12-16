@@ -78,7 +78,7 @@ from .const import (
 from .gh_cli import MAX_DESCRIPTION, MAX_HOMEPAGE, MAX_TOPICS, VISIBILITIES, async_create, async_status
 from .items import async_items, async_mine, async_owned_todo, async_repo_items, current_items, current_todo
 from .owned import async_owned, current_owned
-from .private_repositories import async_private_items, async_private_owned, merge_owned, pat_token
+from .private_repositories import async_private_items, async_private_snapshot, merge_owned, merge_todo, pat_token
 from .repositories import async_add_repository, async_apply, async_overview
 from .settings import PROTECT, RULESETS_FROM, config_entry, hide_toolbar, settings
 
@@ -272,7 +272,7 @@ async def _ws_owned(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     public = await async_owned(hass, refresh=msg["refresh"])
     token = pat_token(hass)
     if token:
-        private = await async_private_owned(hass, token)
+        private = await async_private_snapshot(hass, token)
         connection.send_result(msg["id"], merge_owned(public, private))
     else:
         connection.send_result(msg["id"], public.as_dict())
@@ -285,7 +285,13 @@ async def _ws_owned(hass: HomeAssistant, connection: websocket_api.ActiveConnect
 @websocket_api.async_response
 async def _ws_owned_todo(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """To handle in My repositories: the latest open issues and pull requests of all your repositories."""
-    connection.send_result(msg["id"], (await async_owned_todo(hass, refresh=msg["refresh"])).as_dict())
+    public = await async_owned_todo(hass, refresh=msg["refresh"])
+    token = pat_token(hass)
+    if token:
+        private = await async_private_snapshot(hass, token)
+        connection.send_result(msg["id"], merge_todo(public, private))
+    else:
+        connection.send_result(msg["id"], public.as_dict())
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe_owned"})
