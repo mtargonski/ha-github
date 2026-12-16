@@ -6,7 +6,7 @@ globalThis.HTMLElement = class {
   attachShadow() { this.shadowRoot = { innerHTML: "", querySelector: () => null }; }
 };
 globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
-const { GitHubIssuesCard, issueCardConfig, issueCardRows } = await import("../src/github-card/issues-card.js");
+const { GitHubIssuesCard, issueCardConfig, issueCardRows, issueOrder, issueFilterRows } = await import("../src/github-card/issues-card.js");
 
 const row = { repo: "owner/private", number: 7, title: '<script>alert(1)</script>', updated: "2026-12-01T10:00:00Z", labels: [{ name: "<bad>", color: "red;display:none" }] };
 function card(callWS, admin = true) {
@@ -102,5 +102,33 @@ test("project permission failure does not hide repository issues", async () => {
   await c._load();
   assert.equal(c._rows.length, 1);
   assert.match(c.shadowRoot.innerHTML, /Dane projektu niedostępne/);
+  c.disconnectedCallback();
+});
+
+
+test("project status and priority order follow GitHub options, unknown values last", () => {
+  assert.deepEqual(issueOrder(["Analysis", "", "Backlog", "Testing", "Other"], ["Backlog", "Analysis", "Testing"]), ["Backlog", "Analysis", "Testing", "Other", ""]);
+  const a = { ...row, number: 1, project: { status: "Backlog", priority: "P2" }, labels: [{ name: "area:ha" }] };
+  const b = { ...row, number: 2, project: { status: "Analysis", priority: "P0" }, labels: [{ name: "area:homelab" }] };
+  assert.deepEqual(issueFilterRows([a, b], {}, ["P0", "P2"], true), [b, a]);
+  assert.deepEqual(issueFilterRows([a, b], { status: "Backlog", area: "area:ha" }), [a]);
+  assert.deepEqual(issueFilterRows([a, b], { search: "#2" }), [b]);
+  assert.deepEqual(issueFilterRows([a, b], { priority: "P0", area: "area:ha" }), []);
+});
+
+test("groups are collapsible, project order is preserved and optional metadata displayed", async () => {
+  const c = card(async () => ({
+    issues: [{ ...row, number: 1, project: { status: "Analysis" } }, { ...row, number: 2, project: { status: "Backlog", package: "Release A", target_date: "2027-01-05" } }],
+    total: 2, project: { configured: true, matched: 2, redacted: 0, status_order: ["Backlog", "Analysis"] },
+  }));
+  c._config.group_by_status = true;
+  c._config.collapse_groups = true;
+  await c._load();
+  const html = c.shadowRoot.innerHTML;
+  assert.match(html, /<details data-group="0">/);
+  assert.ok(html.indexOf('class="group">Backlog') < html.indexOf('class="group">Analysis'));
+  assert.match(html, /Pakiet: Release A/);
+  assert.match(html, /Termin: 2027-01-05/);
+  assert.doesNotMatch(html, /Dopasowania w projekcie: 2/);
   c.disconnectedCallback();
 });
