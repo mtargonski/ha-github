@@ -16,6 +16,7 @@ PROJECT_TOKEN = "projects_access_token"
 PROJECT_NUMBER = "projects_number"
 PROJECT_OWNER = "projects_owner"
 MAX_PAGES = 20
+VALIDATE_QUERY = """query($owner: String!, $number: Int!) { user(login: $owner) { projectV2(number: $number) { title } } }"""
 
 QUERY = """
 query($owner: String!, $number: Int!, $after: String) {
@@ -53,11 +54,16 @@ def project_credentials(hass: HomeAssistant) -> tuple[str, str, int] | None:
     return None
 
 
-async def _page(session: aiohttp.ClientSession, token: str, owner: str, number: int, after: str | None) -> dict:
+async def _page(
+    session: aiohttp.ClientSession, token: str, owner: str, number: int, after: str | None, *, validate: bool = False
+) -> dict:
+    variables = {"owner": owner, "number": number}
+    if not validate:
+        variables["after"] = after
     try:
         async with session.post(
             GRAPHQL_URL,
-            json={"query": QUERY, "variables": {"owner": owner, "number": number, "after": after}},
+            json={"query": VALIDATE_QUERY if validate else QUERY, "variables": variables},
             headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
             timeout=aiohttp.ClientTimeout(total=25),
             allow_redirects=False,
@@ -72,7 +78,7 @@ async def _page(session: aiohttp.ClientSession, token: str, owner: str, number: 
         if not isinstance(body, dict) or body.get("errors"):
             raise ValueError("project_access")
         project = ((body.get("data") or {}).get("user") or {}).get("projectV2")
-        if not isinstance(project, dict) or not isinstance(project.get("items"), dict):
+        if not isinstance(project, dict) or (not validate and not isinstance(project.get("items"), dict)):
             raise ValueError("project_access")
         return project
     except (aiohttp.ClientError, asyncio.TimeoutError, TypeError, AttributeError):
@@ -84,7 +90,7 @@ async def validate_project(session: aiohttp.ClientSession, token: str, owner: st
     if not token.startswith("ghp_") or any(char.isspace() for char in token):
         raise ValueError("project_token_type")
     try:
-        await _page(session, token, owner, number, None)
+        await _page(session, token, owner, number, None, validate=True)
     except ValueError as err:
         if str(err) in {"project_access", "project_scope", "cannot_connect"}:
             raise
