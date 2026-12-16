@@ -21,6 +21,8 @@ REPOS_URL = "https://api.github.com/user/repos"
 REPO_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 MAX_PAGES = 20
 PAGE_SIZE = 100
+ITEM_BATCH = 10
+MAX_ITEM_REPOS = 100
 
 
 @dataclass
@@ -30,6 +32,7 @@ class PrivateOwned:
     repositories: list[dict[str, Any]] = field(default_factory=list)
     login: str | None = None
     error: str | None = None
+    items: Items | None = None
 
 
 def pat_token(hass: HomeAssistant) -> str | None:
@@ -111,7 +114,7 @@ def merge_owned(public: Owned, private: PrivateOwned) -> dict[str, Any]:
     result["pat_enabled"] = True
     if public.login and private.login and public.login.casefold() != private.login.casefold():
         private = PrivateOwned(error="account_mismatch")
-    result["pat_error"] = private.error
+    result["pat_error"] = private.error or (private.items.error if private.items else None)
     result["oauth_error"] = public.error
     if not private.error:
         combined = {row["name"].casefold(): row for row in public.repositories}
@@ -124,15 +127,13 @@ def merge_owned(public: Owned, private: PrivateOwned) -> dict[str, Any]:
     return result
 
 
-async def async_private_items(hass: HomeAssistant, repo: str) -> Items:
-    """Fetch one private repository's open items, without shared caches or pollers."""
-    token = pat_token(hass)
-    if not token:
-        return Items(error="no_pat")
-    if not REPO_NAME.fullmatch(repo):
+async def _private_batch(hass: HomeAssistant, token: str, repos: list[str]) -> Items:
+    """Fetch a bounded batch of private repositories, with no background cache."""
+    if not repos:
+        return Items(fetched_at=time.time())
+    if not all(REPO_NAME.fullmatch(repo) for repo in repos):
         return Items(error="invalid")
-    # Use the same result shape as OAuth, but explicitly verify private visibility.
-    query = build_query([repo]).replace("nameWithOwner ", "nameWithOwner isPrivate ", 1)
+    query = build_query(repos).replace("nameWithOwner ", "nameWithOwner isPrivate ")
     try:
         session = async_get_clientsession(hass)
         async with session.post(
@@ -150,10 +151,108 @@ async def async_private_items(hass: HomeAssistant, repo: str) -> Items:
         if not isinstance(body, dict) or body.get("errors"):
             return Items(error="pat_permissions_or_query")
         data = body.get("data") or {}
-        node = data.get("r0") or {}
-        if node.get("isPrivate") is not True:
-            return Items(error="not_found")
-        issues, pulls, totals = parse(data)
+        # Only the requested aliases and confirmed private repository names can be returned.
+        allowed = {repo.casefold() for repo in repos}
+        private = {
+            key: node
+            for key, node in data.items()
+            if key != "viewer"
+            and isinstance(node, dict)
+            and node.get("isPrivate") is True
+            and str(node.get("nameWithOwner", "")).casefold() in allowed
+        }
+        issues, pulls, totals = parse(private)
+        if len(totals) != len(allowed):
+            return Items(issues, pulls, totals, time.time(), error="pat_partial_access")
         return Items(issues, pulls, totals, time.time())
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError, AttributeError):
         return Items(error="cannot_read_private_items")
+
+
+async def async_private_items(hass: HomeAssistant, repo: str) -> Items:
+    """Fetch one private repository's open items, without shared caches or pollers."""
+    token = pat_token(hass)
+    if not token:
+        return Items(error="no_pat")
+    items = await _private_batch(hass, token, [repo])
+    if items.error == "pat_partial_access":
+        return Items(error="not_found")
+    return items
+
+
+async def async_private_snapshot(hass: HomeAssistant, token: str) -> PrivateOwned:
+    """Load counts before expansion and open items for the administrator's tabs."""
+    owned = await async_private_owned(hass, token)
+    if owned.error:
+        return owned
+    names = list(dict.fromkeys(row["name"] for row in owned.repositories))
+    combined = Items(fetched_at=time.time())
+    if len(names) > MAX_ITEM_REPOS:
+        combined.error = "pat_repository_limit"
+    for start in range(0, min(len(names), MAX_ITEM_REPOS), ITEM_BATCH):
+        if pat_token(hass) != token:
+            return PrivateOwned(error="account_changed")
+        result = await _private_batch(hass, token, names[start : start + ITEM_BATCH])
+        if result.error == "account_changed" or pat_token(hass) != token:
+            return PrivateOwned(error="account_changed")
+        combined.issues.extend(result.issues)
+        combined.pulls.extend(result.pulls)
+        combined.totals.update(result.totals)
+        if result.error:
+            combined.error = result.error
+            if result.error in ("http_401", "http_403"):
+                return PrivateOwned(error=result.error)
+    totals = {name.casefold(): counts for name, counts in combined.totals.items()}
+    for row in owned.repositories:
+        if counts := totals.get(row["name"].casefold()):
+            row["stats"].update(issues_count=counts["issues"], pulls_count=counts["pulls"])
+    owned.items = combined
+    return owned
+
+
+def _merge_items(public: list[dict], private: list[dict]) -> list[dict]:
+    """Prefer the current private item over its duplicate from OAuth."""
+    by_key = {(row["repo"].casefold(), row["number"]): row for row in [*public, *private]}
+    return sorted(by_key.values(), key=lambda row: row.get("updated") or "", reverse=True)
+
+
+def merge_todo(public: Items, private: PrivateOwned) -> dict[str, Any]:
+    """Merge private open issues and others' PRs for the existing admin-only tabs."""
+    result = public.as_dict()
+    owner = next(iter(public.totals), None)
+    if owner and private.login and owner.casefold() != private.login.casefold():
+        private = PrivateOwned(error="account_mismatch")
+    result["pat_enabled"] = True
+    result["pat_error"] = private.error or (private.items.error if private.items else None)
+    result["oauth_error"] = public.error
+    if private.error or private.items is None:
+        return result
+    eligible = {row["name"].casefold() for row in private.repositories if not row.get("archived")}
+    login = (private.login or "").casefold()
+    issues = [row for row in private.items.issues if row["repo"].casefold() in eligible]
+    pulls = [
+        row for row in private.items.pulls
+        if row["repo"].casefold() in eligible and (row.get("author") or "").casefold() != login
+    ]
+    result["issues"] = _merge_items(public.issues, issues)
+    result["pulls"] = _merge_items(public.pulls, pulls)
+    result["error"] = None
+    result["pending"] = False
+    result["fetched_at"] = time.time()
+    # Do not claim exact account totals for a capped/overlapping list.
+    # The My issues tab uses the displayed list length.
+    result["totals"] = {
+        owner or private.login or "account": {
+            "issues": len(result["issues"]),
+            "pulls": len(result["pulls"]),
+        }
+    }
+    result["pat_truncated"] = any(
+        name.casefold() in eligible
+        and (
+            counts["issues"] > sum(row["repo"] == name for row in private.items.issues)
+            or counts["pulls"] > sum(row["repo"] == name for row in private.items.pulls)
+        )
+        for name, counts in private.items.totals.items()
+    )
+    return result
