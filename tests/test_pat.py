@@ -8,14 +8,16 @@ from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.github_card.const import DOMAIN
-from custom_components.github_card.items import GRAPHQL_URL
+from custom_components.github_card.items import GRAPHQL_URL, Items
 from custom_components.github_card.owned import Owned
 from custom_components.github_card.pat_auth import PAT_KEY, validate_pat
 from custom_components.github_card.private_repositories import (
     PrivateOwned,
     async_private_items,
     async_private_owned,
+    async_private_snapshot,
     merge_owned,
+    merge_todo,
     private_repository,
 )
 
@@ -96,7 +98,7 @@ async def test_admin_only_pat_commands(hass, entry, hass_ws_client, hass_read_on
     await _setup(hass, entry)
     with (
         patch("custom_components.github_card.panel.async_owned", AsyncMock(return_value=Owned([{"name": "owner/public"}], "owner"))),
-        patch("custom_components.github_card.panel.async_private_owned", AsyncMock(return_value=PrivateOwned([ROW], "owner"))) as private,
+        patch("custom_components.github_card.panel.async_private_snapshot", AsyncMock(return_value=PrivateOwned([ROW], "owner"))) as private,
     ):
         msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/owned"})
         assert msg["success"]
@@ -165,3 +167,103 @@ async def test_validate_pat_rejected(hass, aioclient_mock):
     aioclient_mock.get("https://api.github.com/user", status=401)
     with pytest.raises(ValueError, match="invalid_token"):
         await validate_pat(async_get_clientsession(hass), SECRET)
+
+
+async def test_snapshot_loads_counts_without_expansion(hass, entry, aioclient_mock):
+    with patch(
+        "custom_components.github_card.private_repositories.async_private_owned",
+        AsyncMock(return_value=PrivateOwned([private_repository(PRIVATE)], "owner")),
+    ):
+        aioclient_mock.post(GRAPHQL_URL, json={"data": {"r0": NODE}})
+        snapshot = await async_private_snapshot(hass, SECRET)
+        assert snapshot.items.error is None
+        assert snapshot.repositories[0]["stats"]["issues_count"] == 1
+        assert snapshot.repositories[0]["stats"]["pulls_count"] == 0
+        assert snapshot.items.issues[0]["title"] == "Private issue"
+        assert "repo_items" not in hass.data.get(DOMAIN, {})
+
+
+def test_merge_todo_deduplicates_and_preserves_public_issues():
+    public_issue = {"repo": "owner/public", "number": 2, "updated": "2026-12-01"}
+    private_issue = {"repo": "owner/private", "number": 7, "updated": "2026-12-02"}
+    own_pull = {"repo": "owner/private", "number": 8, "author": "owner"}
+    other_pull = {"repo": "owner/private", "number": 9, "author": "other"}
+    public = Items(issues=[public_issue, private_issue], totals={"owner": {"issues": 2, "pulls": 0}})
+    private = PrivateOwned(
+        [private_repository(PRIVATE)],
+        "owner",
+        items=Items(
+            issues=[private_issue], pulls=[own_pull, other_pull],
+            totals={"owner/private": {"issues": 1, "pulls": 2}},
+        ),
+    )
+    result = merge_todo(public, private)
+    assert result["issues"] == [private_issue, public_issue]
+    assert result["pulls"] == [other_pull]
+    assert result["totals"]["owner"] == {"issues": 2, "pulls": 1}
+    assert public.issues == [public_issue, private_issue]
+    assert result["pat_truncated"] == 0
+
+
+def test_merge_todo_error_and_truncated_count():
+    public = Items(issues=[{"repo": "owner/public", "number": 1}], totals={"owner": {"issues": 12}})
+    failed = merge_todo(public, PrivateOwned(error="http_401"))
+    assert failed["issues"] == public.issues
+    assert failed["pat_error"] == "http_401"
+    assert failed["totals"] == public.totals
+    partial = PrivateOwned(
+        [private_repository(PRIVATE)],
+        "owner",
+        items=Items(
+            issues=[{"repo": "owner/private", "number": 2}],
+            totals={"owner/private": {"issues": 52, "pulls": 0}},
+        ),
+    )
+    result = merge_todo(public, partial)
+    assert result["pat_truncated"] == 51
+    assert result["totals"]["owner"]["issues"] >= 12
+    assert merge_todo(public, PrivateOwned(partial.repositories, "other", items=partial.items))["pat_error"] == "account_mismatch"
+
+
+async def test_my_issues_command_is_admin_only(hass, entry, hass_ws_client, hass_read_only_access_token):
+    await _setup(hass, entry)
+    private = PrivateOwned(
+        [private_repository(PRIVATE)],
+        "owner",
+        items=Items(
+            issues=[{"repo": "owner/private", "number": 7, "title": "Private issue"}],
+            totals={"owner/private": {"issues": 1, "pulls": 0}},
+        ),
+    )
+    with (
+        patch("custom_components.github_card.panel.async_owned_todo", AsyncMock(return_value=Items())),
+        patch("custom_components.github_card.panel.async_private_snapshot", AsyncMock(return_value=private)) as fetch,
+    ):
+        msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/owned_todo"})
+        assert msg["success"]
+        assert msg["result"]["issues"][0]["title"] == "Private issue"
+        assert SECRET not in str(msg)
+        client = await hass_ws_client(hass, hass_read_only_access_token)
+        await client.send_json_auto_id({"type": f"{DOMAIN}/owned_todo"})
+        response = await client.receive_json()
+        assert not response["success"]
+        assert response["error"]["code"] == "unauthorized"
+        fetch.assert_awaited_once()
+
+
+async def test_snapshot_discards_results_when_token_removed(hass, entry):
+    async def change_token(*args):
+        hass.config_entries.async_update_entry(entry, data={})
+        return Items(issues=[{"repo": "owner/private", "number": 7}])
+
+    with (
+        patch(
+            "custom_components.github_card.private_repositories.async_private_owned",
+            AsyncMock(return_value=PrivateOwned([private_repository(PRIVATE)], "owner")),
+        ),
+        patch("custom_components.github_card.private_repositories._private_batch", side_effect=change_token),
+    ):
+        result = await async_private_snapshot(hass, SECRET)
+        assert result.error == "account_changed"
+        assert result.repositories == []
+        assert result.items is None
