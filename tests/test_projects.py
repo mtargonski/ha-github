@@ -1,0 +1,105 @@
+"""Read-only Projects credential, matching, pagination and redaction tests."""
+
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.github_card.const import DOMAIN
+from custom_components.github_card.items import GRAPHQL_URL, Items
+from custom_components.github_card.pat_auth import PAT_KEY
+from custom_components.github_card.projects import (
+    PROJECT_NUMBER, PROJECT_OWNER, PROJECT_TOKEN, enrich_issues, match_items, validate_project,
+)
+
+from .test_init import _setup, _ws
+
+TOKEN = "ghp_fake_test_only"
+ISSUE = {"repo": "owner/private", "number": 7, "title": "Issue"}
+NODE = {
+    "type": "ISSUE", "isArchived": False,
+    "content": {"number": 7, "repository": {"nameWithOwner": "OWNER/private"}},
+    "status": {"name": "In Progress"}, "priority": {"name": "High"},
+}
+
+
+@pytest.fixture
+def entry(hass):
+    result = MockConfigEntry(domain=DOMAIN, data={
+        PAT_KEY: "fine_test_token", PROJECT_TOKEN: TOKEN, PROJECT_OWNER: "owner", PROJECT_NUMBER: 2,
+    })
+    result.add_to_hass(hass)
+    return result
+
+
+def test_match_only_authorized_issues():
+    rows, matched, redacted = match_items([ISSUE], [
+        NODE, {"type": "REDACTED"}, {"type": "ISSUE", "content": None},
+        {**NODE, "content": {"number": 99, "repository": {"nameWithOwner": "owner/other"}}},
+    ])
+    assert rows == [{**ISSUE, "project": {"status": "In Progress", "priority": "High"}}]
+    assert matched == 1 and redacted == 2
+    assert "project" not in ISSUE
+
+
+async def test_validate_scope_and_board(hass, aioclient_mock):
+    aioclient_mock.post(GRAPHQL_URL, headers={"X-OAuth-Scopes": "read:project"}, json={
+        "data": {"user": {"projectV2": {"title": "Board"}}},
+    })
+    await validate_project(async_get_clientsession(hass), TOKEN, "owner", 2)
+    assert aioclient_mock.mock_calls[0][3]["Authorization"] == f"Bearer {TOKEN}"
+
+
+async def test_reject_broad_scope(hass, aioclient_mock):
+    aioclient_mock.post(GRAPHQL_URL, headers={"X-OAuth-Scopes": "repo, read:project"}, json={
+        "data": {"user": {"projectV2": {"title": "Board"}}},
+    })
+    with pytest.raises(ValueError, match="project_scope"):
+        await validate_project(async_get_clientsession(hass), TOKEN, "owner", 2)
+
+
+async def test_project_pagination_and_redacted(hass, entry):
+    pages = [
+        {"items": {"nodes": [NODE], "pageInfo": {"hasNextPage": True, "endCursor": "next"}}},
+        {"items": {"nodes": [{"type": "REDACTED"}], "pageInfo": {"hasNextPage": False}}},
+    ]
+    with patch("custom_components.github_card.projects._page", AsyncMock(side_effect=pages)) as fetch:
+        rows, diagnostic = await enrich_issues(hass, [ISSUE])
+        assert rows[0]["project"]["status"] == "In Progress"
+        assert diagnostic == {"configured": True, "matched": 1, "redacted": 1}
+        assert fetch.call_args_list[1].args[-1] == "next"
+
+
+async def test_project_failure_does_not_hide_issues(hass, entry):
+    with patch("custom_components.github_card.projects._page", AsyncMock(side_effect=ValueError("project_access"))):
+        rows, diagnostic = await enrich_issues(hass, [ISSUE])
+        assert rows == [ISSUE]
+        assert diagnostic["error"] == "project_access"
+
+
+async def test_removed_token_discards_project_metadata(hass, entry):
+    async def rotated(*args):
+        hass.config_entries.async_update_entry(entry, data={PAT_KEY: "fine_test_token"})
+        return {"items": {"nodes": [NODE], "pageInfo": {}}}
+
+    with patch("custom_components.github_card.projects._page", side_effect=rotated):
+        rows, diagnostic = await enrich_issues(hass, [ISSUE])
+        assert rows == [ISSUE] and diagnostic["error"] == "account_changed"
+
+
+async def test_project_dashboard_endpoint(hass, entry, hass_ws_client, hass_read_only_access_token):
+    await _setup(hass, entry)
+    with (
+        patch("custom_components.github_card.panel.async_private_items", AsyncMock(return_value=Items(issues=[ISSUE]))),
+        patch("custom_components.github_card.projects._page", AsyncMock(return_value={"items": {"nodes": [NODE], "pageInfo": {}}})) as fetch,
+    ):
+        payload = {"type": f"{DOMAIN}/dashboard_issues", "repository": "owner/private"}
+        msg = await _ws(hass, hass_ws_client, payload)
+        assert msg["result"]["issues"][0]["project"]["status"] == "In Progress"
+        assert TOKEN not in str(msg) and "fine_test_token" not in str(msg)
+        client = await hass_ws_client(hass, hass_read_only_access_token)
+        await client.send_json_auto_id(payload)
+        denied = await client.receive_json()
+        assert not denied["success"]
+        fetch.assert_awaited_once()
