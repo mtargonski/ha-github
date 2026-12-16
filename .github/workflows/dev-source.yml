@@ -2,7 +2,7 @@ name: Build installable development source
 on:
   workflow_dispatch:
   push:
-    branches: [main, feature/private-repository-auth]
+    branches: [main, feature/pat-iteration-2]
     paths:
       - 'src/**'
       - 'scripts/**'
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'mtargonski/ha-github' && (github.ref_name == 'main' || github.ref_name == 'feature/private-repository-auth')
+    if: github.repository == 'mtargonski/ha-github' && (github.ref_name == 'main' || github.ref_name == 'feature/pat-iteration-2')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -30,12 +30,12 @@ jobs:
       - run: npm ci
       - run: npm run check
       - name: Set up Python for the PAT preview
-        if: github.ref_name == 'feature/private-repository-auth'
+        if: github.ref_name == 'feature/pat-iteration-2'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.14'
       - name: Test PAT and existing OAuth paths before publishing the preview
-        if: github.ref_name == 'feature/private-repository-auth'
+        if: github.ref_name == 'feature/pat-iteration-2'
         run: |
           pip install -r requirements_test.txt
           python -m pytest -q tests/test_pat.py tests/test_init.py tests/test_items.py
@@ -50,13 +50,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "chore: build installable development source"
           git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
-      - name: Promote first validated PAT preview to fork main
-        if: github.ref_name == 'feature/private-repository-auth'
+      - name: Promote second validated PAT preview to fork main
+        if: github.ref_name == 'feature/pat-iteration-2'
         run: |
           # One-time promotion, only if the previously working main is untouched.
           # Never force-push and never publish a release or upstream PR.
-          test "$(jq -r .version custom_components/github_card/manifest.json)" = "2.27.4-dev.1" || exit 0
-          BASELINE="ccc8ce025a0d5e454d532e647755a8e2d71e7563"
+          test "$(jq -r .version custom_components/github_card/manifest.json)" = "2.27.4-dev.2" || exit 0
+          BASELINE="3742b0591da3871ee61a62e5d018367d96003e93"
           git fetch origin main
           if [ "$(git rev-parse FETCH_HEAD)" != "$BASELINE" ]; then
             echo "::notice::Main has moved; skipping automatic preview promotion."
