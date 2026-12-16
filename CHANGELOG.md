@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.1 - 2026-12-16
+
+### Fork preview
+- Optional fine-grained PAT in native reconfiguration. Read-only private repositories, issues and pull requests in the administrator panel, independent of OAuth.
+
 ## 2.27.3 - 2026-12-15
 
 ### Fixes
