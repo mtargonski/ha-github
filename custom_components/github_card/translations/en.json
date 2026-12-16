@@ -7,9 +7,13 @@
       },
       "reconfigure": {
         "title": "GitHub authentication",
-        "description": "Enter a new PAT. Leaving the field empty removes the saved token and restores OAuth. Private repositories appear in My repositories. Expand one to see its open issues and pull requests.",
+        "description": "Blank token fields preserve stored credentials. Select the corresponding removal option to delete a token. Projects: separate classic PAT with read:project and project number from its GitHub URL. Zero means not configured.",
         "data": {
-          "personal_access_token": "Personal access token"
+          "personal_access_token": "Personal access token",
+          "remove_pat": "Remove repository token",
+          "projects_access_token": "Classic PAT for Projects",
+          "projects_number": "Project number",
+          "remove_projects": "Remove Projects configuration"
         }
       }
     },
@@ -19,7 +23,13 @@
     },
     "error": {
       "invalid_token": "Invalid token or access denied.",
-      "cannot_connect": "Cannot connect to GitHub."
+      "cannot_connect": "Cannot connect to GitHub.",
+      "project_required": "Enter the Projects token and project number.",
+      "project_requires_pat": "Configure the repository PAT first.",
+      "project_account_mismatch": "Both tokens must belong to the same account.",
+      "project_token_type": "A classic PAT (ghp_) is required.",
+      "project_access": "Project access denied. Check number and read:project.",
+      "project_scope": "Use a token with read:project only, without additional scopes."
     }
   },
   "services": {
