@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.6.1 - 2026-12-16
+
+### Fork preview fix
+- Synchronize backend VERSION with manifest and package versions so dashboard resource and panel URLs invalidate the previous frontend cache. Add CI version consistency check. Private GitHub issue links still require browser login to an authorized GitHub account.
+
 ## 2.27.4-dev.6 - 2026-12-16
 
 ### Fork preview
