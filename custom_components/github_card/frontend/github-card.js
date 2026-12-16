@@ -1,3 +1,39 @@
+// Safe, shared table column configuration. Only column names/prefixes are preferences.
+const TABLE_BUILTIN = ["issue","status","priority","area","state","updated","labels"];
+const ISSUE_CARD_COLUMNS = "issue,status,priority,area,updated,labels";
+const ISSUE_BOARD_COLUMNS = "issue,status,priority,area,state,updated,labels";
+
+function normalizeIssueColumns(value, fallback = ISSUE_CARD_COLUMNS) {
+  const keys = (Array.isArray(value) ? value : String(value ?? fallback).split(","))
+    .map(key => String(key).trim().toLowerCase())
+    .filter(key => TABLE_BUILTIN.includes(key) || /^field:[a-z0-9][a-z0-9_.-]{0,39}$/.test(key));
+  const result = [...new Set(keys)].slice(0, 10);
+  if (!result.includes("issue")) result.unshift("issue");
+  return result.slice(0, 10);
+}
+
+function issueColumnText(row, key, prefix = "status", conflict = "Conflicting labels") {
+  if (key === "issue") return row.title || "";
+  if (key === "updated") return typeof row.updated === "string" && Number.isFinite(Date.parse(row.updated)) ? row.updated.slice(0, 10) : "";
+  if (key === "state") return row.state === "CLOSED" ? "CLOSED" : "OPEN";
+  const labels = (Array.isArray(row.labels) ? row.labels : []).map(label => String(label?.name || "")).filter(Boolean);
+  if (key === "labels") return labels.join(", ");
+  const field = key === "status" ? prefix : key.startsWith("field:") ? key.slice(6) : key;
+  const start = field.toLowerCase() + ":";
+  const values = [...new Set(labels.filter(label => label.toLowerCase().startsWith(start)).map(label => label.slice(start.length).trim()).filter(Boolean))];
+  return key === "status" && values.length > 1 ? conflict : values.join(", ");
+}
+
+function visibleIssueColumns(columns, rows, prefix, hideEmpty = true, showLabels = true) {
+  return columns.filter(key => (showLabels || key !== "labels") &&
+    (!hideEmpty || ["issue", "status", "state"].includes(key) || rows.some(row => issueColumnText(row, key, prefix))));
+}
+
+function issueColumnTitle(key, copy) {
+  return key.startsWith("field:") ? key.slice(6) : ({ issue:copy.issue, status:copy.groupStatus || copy.status,
+    priority:copy.priority, area:copy.area, state:copy.state, updated:copy.updated, labels:copy.label || copy.labels })[key] || key;
+}
+
 // ── Card picker: light previews ──────────────────────────────────────────────
 // Home Assistant's card picker builds a live preview of every card registered with `preview: true`, all at once and
 // with no lazy loading. A preview here is drawn only once it scrolls into view: the picker calls getStubConfig() right
@@ -76,7 +112,7 @@ function pickerDefine(tag, Card, options) {
  * entity registry (platform "github", translation key, device), whatever the language.
  */
 
-const VERSION = "2.27.4-dev.8.2";
+const VERSION = "2.27.4-dev.8.3";
 
 // Material Design Icons paths.
 // The width of an element's whole text in its own font, in fractional pixels (scrollWidth is rounded).
@@ -1702,8 +1738,8 @@ class GitHubMiniCardEditor extends GitHubEditorBase {
 // A read-only admin dashboard card. No private data is stored in HA entities or browser storage.
 
 const ISSUES_COPY = {
-  en: { title: "GitHub issues", refresh: "Refresh", loading: "Loading issues…", empty: "No open issues", denied: "Administrator access required.", error: "Could not load issues.", partial: "Some data could not be loaded.", showing: "Showing", updated: "Updated", repository: "Repository (owner/name, empty = all)", limit: "Maximum issues", interval: "Refresh interval (minutes)", labels: "Show labels", cardTitle: "Title", groupStatus: "Status", priority: "Priority", group: "Group by label prefix", prefix: "Status label prefix", conflict: "Conflicting labels", unassigned: "No readable status", filters: "Show filters", search: "Search issues", all: "All", area: "Area", clear: "Clear filters", compact: "Compact rows", noResults: "No matching issues", sort: "Sort by priority", collapse: "Collapse groups by default", viewMode: "View mode", auto: "Automatic", vertical: "List", table: "Table", compactView: "Compact", label: "Label", issue: "Issue", showViewSwitch: "Show view switch" },
-  pl: { title: "Zgłoszenia GitHub", refresh: "Odśwież", loading: "Pobieranie zgłoszeń…", empty: "Brak otwartych zgłoszeń", denied: "Wymagany dostęp administratora.", error: "Nie udało się pobrać zgłoszeń.", partial: "Nie udało się pobrać części danych.", showing: "Wyświetlono", updated: "Aktualizacja", repository: "Repozytorium (właściciel/nazwa, puste = wszystkie)", limit: "Maksymalna liczba zgłoszeń", interval: "Odświeżanie (minuty)", labels: "Pokaż etykiety", cardTitle: "Tytuł", groupStatus: "Status", priority: "Priorytet", group: "Grupuj według prefiksu etykiet", prefix: "Prefiks etykiet statusu", conflict: "Sprzeczne etykiety", unassigned: "Brak dostępnego statusu", filters: "Pokaż filtry", search: "Szukaj zgłoszeń", all: "Wszystkie", area: "Obszar", clear: "Wyczyść filtry", compact: "Kompaktowe wiersze", noResults: "Brak pasujących zgłoszeń", sort: "Sortuj według priorytetu", collapse: "Domyślnie zwijaj grupy", viewMode: "Tryb widoku", auto: "Automatyczny", vertical: "Lista pionowa", table: "Tabela", compactView: "Kompaktowy", label: "Etykieta", issue: "Zgłoszenie", showViewSwitch: "Pokaż przełącznik widoku" },
+  en: { title: "GitHub issues", refresh: "Refresh", loading: "Loading issues…", empty: "No open issues", denied: "Administrator access required.", error: "Could not load issues.", partial: "Some data could not be loaded.", showing: "Showing", updated: "Updated", repository: "Repository (owner/name, empty = all)", limit: "Maximum issues", interval: "Refresh interval (minutes)", labels: "Show labels", cardTitle: "Title", groupStatus: "Status", priority: "Priority", group: "Group by label prefix", prefix: "Status label prefix", conflict: "Conflicting labels", unassigned: "No readable status", filters: "Show filters", search: "Search issues", all: "All", area: "Area", clear: "Clear filters", compact: "Compact rows", noResults: "No matching issues", sort: "Sort by priority", collapse: "Collapse groups by default", viewMode: "View mode", auto: "Automatic", vertical: "List", table: "Table", compactView: "Compact", label: "Label", issue: "Issue", showViewSwitch: "Show view switch", tableColumns: "Table columns (comma separated)", hideEmptyColumns: "Hide empty optional columns", state: "Issue state", open: "Open", closed: "Closed" },
+  pl: { title: "Zgłoszenia GitHub", refresh: "Odśwież", loading: "Pobieranie zgłoszeń…", empty: "Brak otwartych zgłoszeń", denied: "Wymagany dostęp administratora.", error: "Nie udało się pobrać zgłoszeń.", partial: "Nie udało się pobrać części danych.", showing: "Wyświetlono", updated: "Aktualizacja", repository: "Repozytorium (właściciel/nazwa, puste = wszystkie)", limit: "Maksymalna liczba zgłoszeń", interval: "Odświeżanie (minuty)", labels: "Pokaż etykiety", cardTitle: "Tytuł", groupStatus: "Status", priority: "Priorytet", group: "Grupuj według prefiksu etykiet", prefix: "Prefiks etykiet statusu", conflict: "Sprzeczne etykiety", unassigned: "Brak dostępnego statusu", filters: "Pokaż filtry", search: "Szukaj zgłoszeń", all: "Wszystkie", area: "Obszar", clear: "Wyczyść filtry", compact: "Kompaktowe wiersze", noResults: "Brak pasujących zgłoszeń", sort: "Sortuj według priorytetu", collapse: "Domyślnie zwijaj grupy", viewMode: "Tryb widoku", auto: "Automatyczny", vertical: "Lista pionowa", table: "Tabela", compactView: "Kompaktowy", label: "Etykieta", issue: "Zgłoszenie", showViewSwitch: "Pokaż przełącznik widoku", tableColumns: "Kolumny tabeli (oddzielone przecinkami)", hideEmptyColumns: "Ukryj puste kolumny opcjonalne", state: "Stan zgłoszenia", open: "Otwarte", closed: "Zamknięte" },
 };
 const issueCopy = (hass) => ISSUES_COPY[(hass?.locale?.language || hass?.language || "en").split("-")[0]] || ISSUES_COPY.en;
 const issueRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -1713,7 +1749,7 @@ const issueInt = (value, fallback, min, max) => Number.isInteger(Number(value)) 
 function issueCardConfig(config) {
   const repository = String(config.repository || "").trim();
   if (repository && !issueRepo.test(repository)) throw new Error("Repository must be owner/name");
-  return { ...config, repository, status_prefix: normalizePrefix(config.status_prefix), max_issues: issueInt(config.max_issues, 20, 1, 100),
+  return { ...config, repository, status_prefix: normalizePrefix(config.status_prefix), table_columns: normalizeIssueColumns(config.table_columns), hide_empty_columns: config.hide_empty_columns !== false, max_issues: issueInt(config.max_issues, 20, 1, 100),
     refresh_minutes: issueInt(config.refresh_minutes, 5, 1, 60), show_labels: config.show_labels !== false, group_by_status: config.group_by_status === true, show_filters: config.show_filters !== false, compact: config.compact === true, view_mode: ["auto", "list", "vertical", "compact", "table"].includes(config.view_mode) ? (config.view_mode === "vertical" ? "list" : config.view_mode) : config.compact === true ? "compact" : config.compact === false ? "list" : "auto", show_view_switch: config.show_view_switch !== false, sort_by_priority: config.sort_by_priority === true, collapse_groups: config.collapse_groups === true };
 }
 
@@ -1983,10 +2019,18 @@ class GitHubIssuesCard extends HTMLElement {
       }).join("") : "";
       return `<a class="issue${compact ? " compact" : ""}" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><ha-icon class="dot" icon="mdi:record-circle-outline"></ha-icon><span class="body"><strong>${esc(row.title)}</strong><small>${compact && config.repository ? "" : esc(row.repo) + " "}#${row.number}${updated && !compact ? " · " + esc(s.updated + ": " + updated) : ""}</small>${labelFields ? `<span class="labels">${labelFields}</span>` : ""}${labels ? `<span class="labels">${labels}</span>` : ""}</span><ha-icon class="open" icon="mdi:open-in-new"></ha-icon></a>`;
     };
-    const renderRows = (group) => mode !== "table" ? group.map(renderRow).join("") : `<div class="table-wrap"><table><thead><tr>${[s.issue, s.groupStatus, s.priority, ...(config.show_labels ? [s.label] : [])].map((name) => `<th>${esc(name)}</th>`).join("")}</tr></thead><tbody>${group.map((row) => {
-      const url = "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
-      return `<tr><td><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${config.repository ? "" : esc(row.repo) + " "}#${row.number}</small></td>${["status", "priority"].map((key) => `<td>${esc(issueValue(row, key, prefix) ? groupName(issueValue(row, key, prefix)) : key === "status" ? s.unassigned : "—")}</td>`).join("")}${config.show_labels ? `<td><div class="labels">${issueLabels(row).map((label) => `<span class="label">${esc(label)}</span>`).join("")}</div></td>` : ""}</tr>`;
-    }).join("")}</tbody></table></div>`;
+    // Derive columns once from all displayed rows, not from each group.
+    const columns = visibleIssueColumns(config.table_columns, rows, prefix, config.hide_empty_columns, config.show_labels);
+    const cell = (row, key) => {
+      if (key === "issue") {
+        const url = "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
+        return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${config.repository ? "" : esc(row.repo) + " "}#${row.number}</small>`;
+      }
+      if (key === "labels") return `<div class="labels">${issueLabels(row).map(label => `<span class="label">${esc(label)}</span>`).join("")}</div>`;
+      const value = issueColumnText(row, key, prefix, s.conflict);
+      return esc(key === "state" ? (value === "CLOSED" ? s.closed : s.open) : value || (key === "status" ? s.unassigned : "—"));
+    };
+    const renderRows = (group) => mode !== "table" ? group.map(renderRow).join("") : `<div class="table-wrap" style="--issue-table-min:${Math.max(300, columns.length * 105)}px"><table><colgroup>${columns.map(key => `<col${key === "issue" ? ' style="width:44%"' : ""}>`).join("")}</colgroup><thead><tr>${columns.map(key => `<th>${esc(issueColumnTitle(key,s))}</th>`).join("")}</tr></thead><tbody>${group.map(row => `<tr>${columns.map(key => `<td>${cell(row,key)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
     const grouped = config.group_by_status && rows.length > 0;
     const groups = new Map();
     if (grouped) for (const row of rows) {
@@ -2013,7 +2057,7 @@ class GitHubIssuesCard extends HTMLElement {
       .labels{display:flex;gap:5px;flex-wrap:wrap}.label{border:1px solid var(--label-color);border-radius:12px;padding:1px 6px;font-size:11px}
       .group-field{font-size:11px;background:var(--secondary-background-color);border-radius:8px;padding:3px 7px}.group{font-size:14px;margin:14px 0 6px}.group span{color:var(--secondary-text-color);font-weight:400}
       .filters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}.filter{display:grid;gap:3px;flex:1;min-width:100px;font-size:11px;color:var(--secondary-text-color)}.search{flex-basis:100%}.filter input,.filter select{box-sizing:border-box;min-width:0;width:100%;border:1px solid var(--divider-color);border-radius:8px;padding:8px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;font-size:13px}.clear{font-size:12px}.group{cursor:pointer;padding:7px 0}.compact{padding:6px 0;gap:6px}.compact .body{gap:2px}.compact strong{font-size:13px}
-      .view-switch{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.view-switch button{font-size:12px;border:1px solid var(--divider-color);border-radius:8px}.view-switch button[aria-pressed=true]{border-color:var(--primary-color);color:var(--primary-color);font-weight:600}.table-wrap{overflow-x:auto;max-width:100%}table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:13px}th,td{padding:8px;border-bottom:1px solid var(--divider-color);vertical-align:top}th{white-space:nowrap;color:var(--secondary-text-color);font-size:12px}th:first-child,td:first-child{width:48%;min-width:180px;overflow-wrap:anywhere}td a{color:var(--primary-text-color);font-weight:600;text-decoration:none}td small{display:block}.table-wrap .label{border-color:var(--divider-color)}
+      .view-switch{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.view-switch button{font-size:12px;border:1px solid var(--divider-color);border-radius:8px}.view-switch button[aria-pressed=true]{border-color:var(--primary-color);color:var(--primary-color);font-weight:600}.table-wrap{overflow-x:auto;max-width:100%}table{width:100%;min-width:var(--issue-table-min,300px);table-layout:fixed;border-collapse:collapse;text-align:left;font-size:13px}th,td{padding:8px;border-bottom:1px solid var(--divider-color);vertical-align:top}th{white-space:nowrap;color:var(--secondary-text-color);font-size:12px}td{overflow-wrap:anywhere}td a{color:var(--primary-text-color);font-weight:600;text-decoration:none}td small{display:block}.table-wrap .label{border-color:var(--divider-color)}
       .note{padding:8px 0}.foot{padding-top:10px;display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
       button:focus-visible,.issue:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
     </style><ha-card><header><ha-icon icon="mdi:github"></ha-icon><h2>${title}</h2>${count}${admin ? `<button data-refresh aria-label="${esc(s.refresh)}" title="${esc(s.refresh)}"${this._busy ? " disabled" : ""}><ha-icon icon="mdi:refresh"></ha-icon></button>` : ""}</header>
@@ -2053,12 +2097,13 @@ class GitHubIssuesCardEditor extends HTMLElement {
     }
     const s = issueCopy(this._hass);
     this._form.hass = this._hass;
-    this._form.computeLabel = ({ name }) => ({ title: s.cardTitle, repository: s.repository, max_issues: s.limit, refresh_minutes: s.interval, show_labels: s.labels, group_by_status: s.group, status_prefix: s.prefix, show_filters: s.filters, compact: s.compact, sort_by_priority: s.sort, collapse_groups: s.collapse, view_mode: s.viewMode, show_view_switch: s.showViewSwitch })[name] || name;
+    this._form.computeLabel = ({ name }) => ({ title: s.cardTitle, repository: s.repository, max_issues: s.limit, refresh_minutes: s.interval, show_labels: s.labels, group_by_status: s.group, status_prefix: s.prefix, show_filters: s.filters, compact: s.compact, sort_by_priority: s.sort, collapse_groups: s.collapse, view_mode: s.viewMode, show_view_switch: s.showViewSwitch, table_columns: s.tableColumns, hide_empty_columns: s.hideEmptyColumns })[name] || name;
     if (this._schemaLanguage !== s) { this._schemaLanguage = s; this._schema = [
       { name: "title", selector: { text: {} } }, { name: "repository", selector: { text: {} } },
       { name: "max_issues", selector: { number: { min: 1, max: 100, mode: "box" } } },
       { name: "refresh_minutes", selector: { number: { min: 1, max: 60, mode: "box" } } },
       { name: "show_labels", selector: { boolean: {} } },
+      { name: "table_columns", selector: { text: {} } }, { name: "hide_empty_columns", selector: { boolean: {} } },
       { name: "group_by_status", selector: { boolean: {} } }, { name: "status_prefix", selector: { text: {} } },
       { name: "view_mode", selector: { select: { options: [{value:"auto",label:s.auto},{value:"list",label:s.vertical},{value:"compact",label:s.compactView},{value:"table",label:s.table}], mode:"dropdown" } } },
       ...["show_filters", "sort_by_priority", "collapse_groups", "show_view_switch"].map((name) => ({ name, selector: { boolean: {} } })),
@@ -2066,7 +2111,7 @@ class GitHubIssuesCardEditor extends HTMLElement {
     this._form.schema = this._schema;
     if (this._last !== this._config) {
       this._last = this._config;
-      this._form.data = { max_issues: 20, refresh_minutes: 5, show_labels: true, group_by_status: false, status_prefix: "status", show_filters: true, compact: false, sort_by_priority: false, collapse_groups: false, show_view_switch: true, ...this._config, view_mode: issueCardConfig(this._config).view_mode };
+      this._form.data = { max_issues: 20, refresh_minutes: 5, show_labels: true, group_by_status: false, status_prefix: "status", show_filters: true, compact: false, sort_by_priority: false, collapse_groups: false, show_view_switch: true, ...this._config, table_columns: normalizeIssueColumns(this._config.table_columns).join(","), hide_empty_columns: this._config.hide_empty_columns !== false, view_mode: issueCardConfig(this._config).view_mode };
     }
   }
 }

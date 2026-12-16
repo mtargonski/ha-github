@@ -1,3 +1,39 @@
+// Safe, shared table column configuration. Only column names/prefixes are preferences.
+const TABLE_BUILTIN = ["issue","status","priority","area","state","updated","labels"];
+const ISSUE_CARD_COLUMNS = "issue,status,priority,area,updated,labels";
+const ISSUE_BOARD_COLUMNS = "issue,status,priority,area,state,updated,labels";
+
+function normalizeIssueColumns(value, fallback = ISSUE_CARD_COLUMNS) {
+  const keys = (Array.isArray(value) ? value : String(value ?? fallback).split(","))
+    .map(key => String(key).trim().toLowerCase())
+    .filter(key => TABLE_BUILTIN.includes(key) || /^field:[a-z0-9][a-z0-9_.-]{0,39}$/.test(key));
+  const result = [...new Set(keys)].slice(0, 10);
+  if (!result.includes("issue")) result.unshift("issue");
+  return result.slice(0, 10);
+}
+
+function issueColumnText(row, key, prefix = "status", conflict = "Conflicting labels") {
+  if (key === "issue") return row.title || "";
+  if (key === "updated") return typeof row.updated === "string" && Number.isFinite(Date.parse(row.updated)) ? row.updated.slice(0, 10) : "";
+  if (key === "state") return row.state === "CLOSED" ? "CLOSED" : "OPEN";
+  const labels = (Array.isArray(row.labels) ? row.labels : []).map(label => String(label?.name || "")).filter(Boolean);
+  if (key === "labels") return labels.join(", ");
+  const field = key === "status" ? prefix : key.startsWith("field:") ? key.slice(6) : key;
+  const start = field.toLowerCase() + ":";
+  const values = [...new Set(labels.filter(label => label.toLowerCase().startsWith(start)).map(label => label.slice(start.length).trim()).filter(Boolean))];
+  return key === "status" && values.length > 1 ? conflict : values.join(", ");
+}
+
+function visibleIssueColumns(columns, rows, prefix, hideEmpty = true, showLabels = true) {
+  return columns.filter(key => (showLabels || key !== "labels") &&
+    (!hideEmpty || ["issue", "status", "state"].includes(key) || rows.some(row => issueColumnText(row, key, prefix))));
+}
+
+function issueColumnTitle(key, copy) {
+  return key.startsWith("field:") ? key.slice(6) : ({ issue:copy.issue, status:copy.groupStatus || copy.status,
+    priority:copy.priority, area:copy.area, state:copy.state, updated:copy.updated, labels:copy.label || copy.labels })[key] || key;
+}
+
 /*
  * GitHub panel for Home Assistant (administrators only)
  * https://github.com/juju35/ha-github
@@ -27,7 +63,7 @@
  *   notifications, and the title bar hidden (the tabs and the menu button stay).
  */
 
-const GITHUB_PANEL_VERSION = "2.27.4-dev.8.2";
+const GITHUB_PANEL_VERSION = "2.27.4-dev.8.3";
 // No Activity tab since 2.3.0: the Repositories tab shows the same; /github-config/activity opens Repositories.
 // Your own first (repositories, issues, pull requests), then the followed repositories of other accounts and theirs
 const GITHUB_PANEL_TABS = ["owned", "myissues", "issuesboard", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
@@ -1885,9 +1921,9 @@ const GITHUB_PANEL_STYLE = `
     .pb-list { display:grid; gap:8px; min-width:0; }
     .pb-list .pb-item { margin:0; }
     .pb-table { overflow-x:auto; max-width:100%; }
-    .pb-table table { width:100%; border-collapse:collapse; text-align:left; font-size:13px; }
+    .pb-table table { width:100%; min-width:var(--issue-table-min,400px); table-layout:fixed; border-collapse:collapse; text-align:left; font-size:13px; }
     .pb-table th,.pb-table td { padding:10px; border-bottom:1px solid var(--divider-color); vertical-align:top; }
-    .pb-table td:first-child { min-width:200px; }
+    .pb-table td { overflow-wrap:anywhere; }
     .pb-table a { color:var(--primary-text-color); font-weight:600; }
     .pb-table th { color:var(--secondary-text-color); white-space:nowrap; }
     section > div { display:flex; flex-direction:column; gap:12px; }
@@ -2183,6 +2219,7 @@ class GitHubPanel extends HTMLElement {
     this._hass = hass;
     if (identityChanged) {
       this._boardPrefix = undefined;
+      this._boardColumns = undefined;
       this._boardPrefixError = false;
       this._clearIssueBoard();
       if (!first && this._tab === "issuesboard") this._loadIssueBoard();
@@ -3242,7 +3279,7 @@ class GitHubPanelOwned {
   _ownedHandleHtml() {
     const t = this._ownedTodo;
     if (!t || t.busy) return "";
-    const errors = [...new Set([t.error, t.oauth_error, t.pat_error && `PAT: ${t.pat_error}`].filter(Boolean))];
+    const errors = [...new Set([t.error, t.oauth_error, t.pat_error && `PAT: ${t.pat_error}`, t.totals_limited ? (this._lang()==="pl"?"Niepełne liczniki (limity API).":"Partial totals (API limits).") : null].filter(Boolean))];
     const notes = errors.map((error) => `<div class="note bad" role="status">${githubPanelEsc(this._t("items_error", { error }))}</div>`).join("");
     const list = t.error && !t.pulls?.length ? "" : this._handleCardHtml(this._ownedPulls(), GITHUB_PANEL_OWNED_TODO, "copy-owned-handle", "nothing_to_handle_owned");
     return notes + list;
@@ -3340,7 +3377,7 @@ class GitHubPanelOwned {
         const row = this._owned?.repositories?.find((r) => r.name === repo && r.pat_only);
         const totals = data.totals?.[Object.keys(data.totals || {})[0]];
         if (row && totals) {
-          row.stats = { ...row.stats, issues_count: totals.issues, pulls_count: totals.pulls };
+          row.stats = { ...row.stats, issues_count: totals.issues, pulls_count: totals.pulls, ...(Number.isInteger(totals.closed_issues)?{closed_issues_count:totals.closed_issues}:{}), ...(Number.isInteger(totals.merged_pulls)?{merged_pulls_count:totals.merged_pulls}:{}), ...(Number.isInteger(totals.watchers)?{subscribers_count:totals.watchers}:{}) };
         }
       }
     } catch (err) {
@@ -3443,15 +3480,21 @@ class GitHubPanelOwned {
     };
     const errors = [...new Set([this._owned.error, this._owned.oauth_error, this._owned.pat_error && `PAT: ${this._owned.pat_error}`].filter(Boolean))];
     const notes = errors.map((error) => `<div class="note bad" role="status">${esc(this._t("items_error", { error }))}</div>`).join("");
+    const incomplete = all.length && ["issues_count","pulls_count","merged_pulls_count"].some(key => all.some(row => typeof row.stats?.[key] !== "number"));
+    const pl = this._lang() === "pl";
+    const global = this._owned.global_counts || {};
+    const accountMetrics = [["issues_count",pl?"Otwarte Issues":"Open issues"],["closed_issues_count",pl?"Zamknięte Issues":"Closed issues"],["pulls_count",pl?"Otwarte PR":"Open PRs"],["merged_pulls_count",pl?"Scalone PR":"Merged PRs"]];
+    const accountTotals = Object.keys(global).length ? `<div class="pb-filters">${accountMetrics.map(([key,title])=>{const metric=global[key]||{};return `<div class="pb-filter"><span>${esc(title)}</span><strong>${metric.value==null?"—":esc(this._nf(false).format(metric.value))}${metric.complete===false?"*":""}</strong><small>${esc(String(metric.known??0))}/${esc(String(metric.repositories??0))} ${pl?"repozytoriów":"repositories"}</small></div>`;}).join("")}</div><small>${pl?"Konto bez archiwów; * oznacza niepełne dane.":"Account excluding archived repositories; * means incomplete data."}</small>` : "";
+    const coverage = incomplete || this._owned.pat_error || this._owned.oauth_error ? `<div class="note" role="status">${esc(this._lang()==="pl"?"Liczniki obejmują tylko dostępne dane; brak danych nie jest zerem.":"Totals cover available data only; unknown is not zero.")}</div>` : "";
     const sub = [this._owned.login ? `github.com/${this._owned.login}` : "", this._fetchedLine(this._owned)].filter(Boolean).join(" · ");
     const sorts = GITHUB_PANEL_OWNED_SORTS.map(
       (v) => `<button data-owned-sort="${v}" aria-pressed="${v === this._ownedSort}">${esc(this._t(`sort_${v}`))}</button>`,
     ).join("");
     host.innerHTML = `
       ${top({ tone: this._owned.error ? "bad" : "", text: this._t("b_repos", { n: all.length }) }, sub,
-        `<div class="kpis">${this._kpiTilesHtml(sum, true)}</div>
+        `<div class="kpis">${this._kpiTilesHtml(sum, true)}</div>${accountTotals}
         <div class="chips"><label class="search">${githubPanelIcon("search")}<input type="search" data-owned-search placeholder="${esc(this._t("search"))}" aria-label="${esc(this._t("search"))}" value="${esc(this._ownedQuery)}"></label>
-          <span class="grow"></span><button class="act quiet" data-action="owned-refresh"${this._ownedBusy ? " disabled" : ""}>${githubPanelIcon("refresh")}${esc(this._t("refresh"))}</button></div>${notes}`)}
+          <span class="grow"></span><button class="act quiet" data-action="owned-refresh"${this._ownedBusy ? " disabled" : ""}>${githubPanelIcon("refresh")}${esc(this._t("refresh"))}</button></div>${notes}${coverage}`)}
       <div class="card list">
         <div class="lhead"><h2 class="lname">${esc(this._t("owned"))} · <span class="owned-count">${rows.length}</span></h2>
           <div class="seg" role="group" aria-label="${esc(this._t("sort_label"))}">${sorts}</div></div>
@@ -3861,8 +3904,8 @@ class GitHubPanelMyIssues {
 githubPanelMixin(GitHubPanel, GitHubPanelMyIssues);
 
 const BOARD_COPY = {
- en: {board:"Board",table:"Table",list:"List",search:"Search issues",status:"Group",prefix:"Label prefix",priority:"Priority",saveError:"Could not save prefix.",repo:"Repository",label:"Label",all:"All",issue:"Issue",unassigned:"No matching label",conflict:"Conflicting labels",empty:"No matching issues",unavailable:"Could not load issues.",denied:"Administrator access required.",limited:"Some results may be missing (API limits or access).",refresh:"Refresh",clear:"Clear filters",title:"Issues Board"},
- pl: {board:"Tablica",table:"Tabela",list:"Lista",search:"Szukaj zgłoszeń",status:"Grupa",prefix:"Prefiks etykiety",priority:"Priorytet",saveError:"Nie udało się zapisać prefiksu.",repo:"Repozytorium",label:"Etykieta",all:"Wszystkie",issue:"Zgłoszenie",unassigned:"Bez pasującej etykiety",conflict:"Sprzeczne etykiety",empty:"Brak pasujących zgłoszeń",unavailable:"Nie udało się pobrać zgłoszeń.",denied:"Wymagany dostęp administratora.",limited:"Część wyników może być niedostępna (limity API lub uprawnienia).",refresh:"Odśwież",clear:"Wyczyść filtry",title:"Issues Board"}
+ en: {board:"Board",table:"Table",list:"List",search:"Search issues",status:"Group",prefix:"Label prefix",priority:"Priority",saveError:"Could not save prefix.",repo:"Repository",label:"Label",all:"All",issue:"Issue",unassigned:"No matching label",conflict:"Conflicting labels",empty:"No matching issues",unavailable:"Could not load issues.",denied:"Administrator access required.",limited:"Some results may be missing (API limits or access).",refresh:"Refresh",clear:"Clear filters",title:"Issues Board",area:"Area",state:"Issue state",updated:"Updated",open:"Open",closed:"Closed",columns:"Table columns",columnHelp:"Use comma-separated keys or field:prefix",scope:"Repository scope"},
+ pl: {board:"Tablica",table:"Tabela",list:"Lista",search:"Szukaj zgłoszeń",status:"Grupa",prefix:"Prefiks etykiety",priority:"Priorytet",saveError:"Nie udało się zapisać prefiksu.",repo:"Repozytorium",label:"Etykieta",all:"Wszystkie",issue:"Zgłoszenie",unassigned:"Bez pasującej etykiety",conflict:"Sprzeczne etykiety",empty:"Brak pasujących zgłoszeń",unavailable:"Nie udało się pobrać zgłoszeń.",denied:"Wymagany dostęp administratora.",limited:"Część wyników może być niedostępna (limity API lub uprawnienia).",refresh:"Odśwież",clear:"Wyczyść filtry",title:"Issues Board",area:"Obszar",state:"Stan zgłoszenia",updated:"Aktualizacja",open:"Otwarte",closed:"Zamknięte",columns:"Kolumny tabeli",columnHelp:"Klucze oddzielone przecinkami lub field:prefiks",scope:"Zakres repozytoriów"}
 };
 const boardValue = (row, key) => labelGroup(row, key);
 const boardLabels = (row) => (Array.isArray(row.labels) ? row.labels : []).map((label) => String(label?.name || "")).filter(Boolean);
@@ -3914,22 +3957,43 @@ class GitHubPanelIssuesBoard {
     if (this._tab === "issuesboard") this._renderIssueBoard();
   }
 
+  async _saveBoardColumns(value) {
+    if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard") return;
+    const columns = normalizeIssueColumns(value, ISSUE_BOARD_COLUMNS).join(",");
+    const hass = this._hass;
+    this._boardColumns = columns;
+    this._boardPrefixError = false;
+    this._renderIssueBoard();
+    try {
+      const result = await hass.callWS({type:"github_card/update_settings", issue_board_columns:columns});
+      if (!result?.ok) throw new Error("not_saved");
+      if (this._hass?.user?.id !== hass.user.id || this._hass?.user?.is_admin !== true) return;
+      this._settings = result.settings;
+    } catch {
+      if (this._hass?.user?.id !== hass.user.id || this._hass?.user?.is_admin !== true) return;
+      this._boardPrefixError = true;
+    }
+    if (this._tab === "issuesboard") this._renderIssueBoard();
+  }
+
   _clearIssueBoard() {
     this._issueBoardSeq = (this._issueBoardSeq || 0) + 1;
     this._issueBoard = null;
     this._issueBoardBusy = false;
     this._issueBoardFilters = {};
+    this._issueBoardRepo = "";
+    this._issueBoardState = "ALL";
     this._renderIssueBoard();
   }
 
-  async _loadIssueBoard() {
+  async _loadIssueBoard(refresh = false) {
     if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard") return;
     const seq = (this._issueBoardSeq = (this._issueBoardSeq || 0) + 1);
     this._issueBoardBusy = true;
     this._issueBoard = null;
     this._renderIssueBoard();
     try {
-      const result = await this._hass.callWS({ type: "github_card/dashboard_issues", repository: "", refresh: true, include_catalog: true });
+      const result = await this._hass.callWS({ type: "github_card/dashboard_issues", repository: this._issueBoardRepo || "", refresh, include_catalog: true, board_state: this._issueBoardState || "ALL" });
       if (seq !== this._issueBoardSeq || this._tab !== "issuesboard" || this._hass?.user?.is_admin !== true) return;
       this._issueBoard = result;
     } catch {
@@ -3952,8 +4016,12 @@ class GitHubPanelIssuesBoard {
     const filters = this._issueBoardFilters ||= {};
     const prefix = normalizePrefix(this._boardPrefix ?? this._settings?.issue_board_prefix);
     const groupName = value => value === "__label_conflict__" ? s.conflict : value || s.unassigned;
-    const all = (!data.error && Array.isArray(data.issues) ? data.issues : []).filter((row) => row && (!row.state || row.state === "OPEN") && boardIssueName.test(row.repo || "") && Number.isSafeInteger(row.number) && row.number > 0);
+    const all = (!data.error && Array.isArray(data.issues) ? data.issues : []).filter((row) => row && (!row.state || ["OPEN","CLOSED"].includes(row.state)) && boardIssueName.test(row.repo || "") && Number.isSafeInteger(row.number) && row.number > 0);
     const mode = ["table", "list"].includes(this._issueBoardMode) ? this._issueBoardMode : "board";
+    const availableRepos = issueBoardOrder([...(Array.isArray(data.repositories) ? data.repositories.filter(name => boardIssueName.test(name)) : []), ...all.map(row => row.repo)]);
+    const scope = this._issueBoardRepo || "";
+    const state = this._issueBoardState || "ALL";
+    const columns = visibleIssueColumns(normalizeIssueColumns(this._boardColumns ?? this._settings?.issue_board_columns, ISSUE_BOARD_COLUMNS), all, prefix);
     const catalogLabels = Object.entries(data.error ? {} : data.label_catalog || {}).filter(([repo]) => !filters.repo || filters.repo === repo).flatMap(([, labels]) => Array.isArray(labels) ? labels : []);
     const catalogGroups = catalogLabels.map(label => labelGroup({labels:[label]}, prefix)).filter(Boolean);
     const choices = {
@@ -3970,14 +4038,15 @@ class GitHubPanelIssuesBoard {
     const option = (key, title) => dropdown(key, title, choices[key].map((value) => [value, key === "status" ? groupName(value) : value]));
     const header = `<div class="card cbody pb-header"><div class="pb-title"><h2>${esc(s.title)}</h2><span>${rows.length}/${Math.max(all.length, Number(data.total) || 0)}</span><span class="grow"></span>
       <button class="act quiet" data-pb-refresh>${githubPanelIcon("refresh")}${esc(s.refresh)}</button></div>
+      <div class="pb-filters"><label class="pb-filter"><span>${esc(s.scope)}</span><select data-pb-scope><option value="">${esc(s.all)}</option>${availableRepos.map(repo => `<option value="${esc(repo)}"${scope === repo ? " selected" : ""}>${esc(repo)}</option>`).join("")}</select></label><label class="pb-filter"><span>${esc(s.state)}</span><select data-pb-state>${[["ALL",s.all],["OPEN",s.open],["CLOSED",s.closed]].map(([key,title]) => `<option value="${key}"${state===key?" selected":""}>${esc(title)}</option>`).join("")}</select></label></div>
       ${!data.error ? `<div class="pb-filters"><label class="pb-filter"><span>${esc(s.search)}</span><input type="search" data-pb-filter="search" value="${esc(filters.search || "")}"></label>
-      <label class="pb-filter"><span>${esc(s.prefix)}</span><input data-pb-prefix value="${esc(prefix)}" maxlength="40"></label>${option("repo", s.repo)}${option("status", s.status)}${option("priority", s.priority)}${option("label", s.label)}
+      <label class="pb-filter"><span>${esc(s.prefix)}</span><input data-pb-prefix value="${esc(prefix)}" maxlength="40"></label>${option("status", s.status)}${option("priority", s.priority)}${option("label", s.label)}
       <button class="act quiet" data-pb-clear>${esc(s.clear)}</button></div>
-      <div class="pb-modes"><button class="act quiet" data-pb-mode="board" aria-pressed="${mode === "board"}">${esc(s.board)}</button><button class="act quiet" data-pb-mode="table" aria-pressed="${mode === "table"}">${esc(s.table)}</button><button class="act quiet" data-pb-mode="list" aria-pressed="${mode === "list"}">${esc(s.list)}</button></div>` : ""}
+      <div class="pb-modes"><button class="act quiet" data-pb-mode="board" aria-pressed="${mode === "board"}">${esc(s.board)}</button><button class="act quiet" data-pb-mode="table" aria-pressed="${mode === "table"}">${esc(s.table)}</button><button class="act quiet" data-pb-mode="list" aria-pressed="${mode === "list"}">${esc(s.list)}</button></div>${mode === "table" ? `<label class="pb-filter"><span>${esc(s.columns)} · ${esc(s.columnHelp)}</span><input data-pb-columns maxlength="500" value="${esc(normalizeIssueColumns(this._boardColumns ?? this._settings?.issue_board_columns, ISSUE_BOARD_COLUMNS).join(","))}"></label>` : ""}` : ""}
       ${this._boardPrefixError ? `<p role="status" class="note">${esc(s.saveError)}</p>` : ""}${data.warning || data.truncated || data.catalog_limited || Number(data.total) > all.length ? `<p class="note">${esc(s.limited)}</p>` : ""}</div>`;
     const link = (row) => "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
     const labels = (row) => boardLabels(row).map((label) => `<span class="pb-tag">${esc(label)}</span>`).join("");
-    const tile = (row) => `<a class="pb-item" href="${esc(link(row))}" target="_blank" rel="noopener noreferrer"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number} · ${esc(groupName(boardValue(row, prefix)))}</small><div class="pb-tags">${labels(row)}</div></a>`;
+    const tile = (row) => `<a class="pb-item" href="${esc(link(row))}" target="_blank" rel="noopener noreferrer"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number} · ${esc(groupName(boardValue(row, prefix)))} · ${esc(row.state === "CLOSED" ? s.closed : s.open)}</small><div class="pb-tags">${labels(row)}</div></a>`;
     const configured = prefix === "status" ? defaultStatusOrder : [];
     const statuses = issueBoardOrder([...(filters.status ? [filters.status] : [...catalogGroups, ...all.filter(row => !filters.repo || row.repo === filters.repo).map(row => boardValue(row, prefix))]), ...rows.map((row) => boardValue(row, prefix))], configured);
     const board = `<div class="pb-board">${statuses.map((status) => {
@@ -3985,10 +4054,19 @@ class GitHubPanelIssuesBoard {
       return `<section class="pb-lane"><h3>${esc(groupName(status))} <span>${group.length}</span></h3>${group.map(tile).join("")}</section>`;
     }).join("")}</div>`;
     const list = `<div class="card cbody pb-list">${rows.map(tile).join("")}</div>`;
-    const table = `<div class="card pb-table"><table><thead><tr>${[s.issue, s.status, s.priority, s.label].map((title) => `<th>${esc(title)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr><td><a href="${esc(link(row))}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${esc(row.repo)} #${row.number}</small></td><td>${esc(groupName(boardValue(row, prefix)))}</td><td>${esc(boardValue(row, "priority") || "—")}</td><td><div class="pb-tags">${labels(row)}</div></td></tr>`).join("")}</tbody></table></div>`;
+    const cell = (row,key) => {
+      if (key === "issue") return `<a href="${esc(link(row))}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${esc(row.repo)} #${row.number}</small>`;
+      if (key === "labels") return `<div class="pb-tags">${labels(row)}</div>`;
+      const value = issueColumnText(row,key,prefix,s.conflict);
+      return esc(key === "state" ? (value === "CLOSED" ? s.closed : s.open) : value || (key === "status" ? s.unassigned : "—"));
+    };
+    const table = `<div class="card pb-table" style="--issue-table-min:${Math.max(400,columns.length*120)}px"><table><colgroup>${columns.map(key=>`<col${key==="issue"?' style="width:40%"':""}>`).join("")}</colgroup><thead><tr>${columns.map(key=>`<th>${esc(issueColumnTitle(key,s))}</th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(key=>`<td>${cell(row,key)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
     host.innerHTML = header + (data.error ? `<div class="card cbody">${esc(s.unavailable)} (${esc(data.error)})</div>` : (rows.length || (mode === "board" && statuses.length) ? (mode === "board" ? board : mode === "list" ? list : table) : `<div class="card cbody">${esc(s.empty)}</div>`));
+    host.querySelector("[data-pb-scope]")?.addEventListener("change", event => { this._issueBoardRepo = event.target.value; this._issueBoardFilters = {}; this._loadIssueBoard(); });
+    host.querySelector("[data-pb-state]")?.addEventListener("change", event => { this._issueBoardState = event.target.value; this._issueBoardFilters = {}; this._loadIssueBoard(); });
+    host.querySelector("[data-pb-columns]")?.addEventListener("change", event => this._saveBoardColumns(event.target.value));
     host.querySelector("[data-pb-prefix]")?.addEventListener("change", (event) => this._saveBoardPrefix(event.target.value));
-    host.querySelector("[data-pb-refresh]")?.addEventListener("click", () => this._loadIssueBoard());
+    host.querySelector("[data-pb-refresh]")?.addEventListener("click", () => this._loadIssueBoard(true));
     host.querySelector("[data-pb-clear]")?.addEventListener("click", () => { this._issueBoardFilters = {}; this._renderIssueBoard(); });
     for (const control of host.querySelectorAll?.("[data-pb-filter]") || []) control.addEventListener("change", () => { filters[control.dataset.pbFilter] = control.value; this._renderIssueBoard(); });
     for (const control of host.querySelectorAll?.("[data-pb-mode]") || []) control.addEventListener("click", () => { this._issueBoardMode = control.dataset.pbMode; this._renderIssueBoard(); });
