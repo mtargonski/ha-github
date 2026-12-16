@@ -27,7 +27,7 @@
  *   notifications, and the title bar hidden (the tabs and the menu button stay).
  */
 
-const GITHUB_PANEL_VERSION = "2.27.4-dev.1";
+const GITHUB_PANEL_VERSION = "2.27.4-dev.2";
 // No Activity tab since 2.3.0: the Repositories tab shows the same; /github-config/activity opens Repositories.
 // Your own first (repositories, issues, pull requests), then the followed repositories of other accounts and theirs
 const GITHUB_PANEL_TABS = ["owned", "myissues", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
@@ -2258,7 +2258,24 @@ class GitHubPanel extends HTMLElement {
     this._unsub = this._hass.connection
       .subscribeMessage(
         (events) => {
-          if (!this._busy && [].concat(events || []).some((ev) => ev?.entry?.domain === "github")) this._load();
+          const changes = [].concat(events || []);
+          if (!this._busy && changes.some((ev) => ev?.entry?.domain === "github")) this._load();
+          if (changes.some((ev) => ev?.entry?.domain === "github_card")) {
+            // Invalidate any outstanding admin requests when the PAT config changes.
+            this._ownedSeq = (this._ownedSeq || 0) + 1;
+            this._ownedTodoSeq = (this._ownedTodoSeq || 0) + 1;
+            for (const row of this._owned?.repositories || []) {
+              if (row.pat_only) this._repoItems.delete(row.name);
+            }
+            if (this._owned) this._owned.repositories = (this._owned.repositories || []).filter((row) => !row.pat_only);
+            this._ownedTodo = null;
+            this._ownedBusy = false;
+            this._renderOwned();
+            this._renderMyIssues();
+            this._updateTabBadges();
+            this._loadOwnedTodo();
+            this._loadOwned();
+          }
         },
         { type: "config_entries/subscribe" },
       )
@@ -2303,8 +2320,9 @@ class GitHubPanel extends HTMLElement {
           this._renderItems("pulls");
           this._renderHandle();
           this._updateTabBadges();
-          // The poll refreshed To handle of My repositories too: its tab badge follows
+          // The normal OAuth poll also refreshes on-demand private data while the admin panel is open.
           this._loadOwnedTodo();
+          if (this._owned?.pat_enabled && !this._ownedBusy) this._loadOwned();
         },
         { type: "github_card/subscribe_items" },
       )
@@ -3142,10 +3160,12 @@ class GitHubPanelOwned {
   async _loadOwned(refresh = false) {
     if (!this._hass) return;
     if (!refresh && !this._ownedTodo) this._loadOwnedTodo();
+    const seq = (this._ownedSeq = (this._ownedSeq || 0) + 1);
     this._ownedBusy = true;
     this._renderOwned();
     try {
       const result = await this._hass.callWS({ type: "github_card/owned", refresh });
+      if (this._ownedSeq !== seq) return;
       if (result.error && !result.pat_enabled && !this._owned?.pat_enabled) throw result.error;
       // Private results are never retained across refreshes or a credential change.
       if (result.pat_enabled || this._owned?.pat_enabled) {
@@ -3158,6 +3178,7 @@ class GitHubPanelOwned {
         this._loadRepoItems(this._ownedOpen, true);
       }
     } catch (err) {
+      if (this._ownedSeq !== seq) return;
       const rows = this._owned?.repositories || [];
       for (const row of rows) {
         if (row.pat_only) this._repoItems.delete(row.name);
@@ -3173,8 +3194,10 @@ class GitHubPanelOwned {
   _ownedHandleHtml() {
     const t = this._ownedTodo;
     if (!t || t.busy) return "";
-    if (t.error) return `<div class="card list"><div class="note bad" role="status">${githubPanelEsc(this._t("items_error", { error: t.error }))}</div></div>`;
-    return this._handleCardHtml(this._ownedPulls(), GITHUB_PANEL_OWNED_TODO, "copy-owned-handle", "nothing_to_handle_owned");
+    const errors = [...new Set([t.error, t.oauth_error, t.pat_error && `PAT: ${t.pat_error}`].filter(Boolean))];
+    const notes = errors.map((error) => `<div class="note bad" role="status">${githubPanelEsc(this._t("items_error", { error }))}</div>`).join("");
+    const list = t.error && !t.pulls?.length ? "" : this._handleCardHtml(this._ownedPulls(), GITHUB_PANEL_OWNED_TODO, "copy-owned-handle", "nothing_to_handle_owned");
+    return notes + list;
   }
 
   /** To handle's items without the issues (in My issues). */
@@ -3191,10 +3214,14 @@ class GitHubPanelOwned {
   /** Load To handle of My repositories (cached by the integration a few minutes; `refresh` asks GitHub again). */
   async _loadOwnedTodo(refresh = false) {
     if (!this._hass) return;
+    const seq = (this._ownedTodoSeq = (this._ownedTodoSeq || 0) + 1);
     this._ownedTodo = { ...(this._ownedTodo || {}), busy: !this._ownedTodo?.fetched_at };
     try {
-      this._ownedTodo = await this._hass.callWS({ type: "github_card/owned_todo", refresh });
+      const result = await this._hass.callWS({ type: "github_card/owned_todo", refresh });
+      if (this._ownedTodoSeq !== seq) return;
+      this._ownedTodo = result;
     } catch (err) {
+      if (this._ownedTodoSeq !== seq) return;
       this._ownedTodo = { issues: [], pulls: [], error: this._errorText(err) };
     }
     const slot = this.shadowRoot?.getElementById?.("owned-handle");
@@ -3391,7 +3418,7 @@ class GitHubPanelOwned {
       this._repoItems.clear();
       this._loadOwned(true);
       this._loadOwnedTodo(true);
-      if (this._ownedOpen) this._loadRepoItems(this._ownedOpen, true);
+      if (this._ownedOpen && !this._owned?.repositories?.find((row) => row.name === this._ownedOpen)?.pat_only) this._loadRepoItems(this._ownedOpen, true);
     });
     const search = host.querySelector("input[data-owned-search]");
     search?.addEventListener("input", () => {
@@ -3755,20 +3782,30 @@ class GitHubPanelMyIssues {
       host.innerHTML = top(null, this._t("loading"), "");
       return;
     }
-    const issues = this._myIssues();
-    const notes = t.error ? `<div class="note bad" role="status">${esc(this._t("items_error", { error: t.error }))}</div>` : "";
+    const all = this._myIssues();
+    const repos = [...new Set(all.map((issue) => issue.repo))].sort((a, b) => a.localeCompare(b));
+    if (this._myIssuesRepo && !repos.includes(this._myIssuesRepo)) this._myIssuesRepo = "";
+    const issues = this._myIssuesRepo ? all.filter((issue) => issue.repo === this._myIssuesRepo) : all;
+    const errors = [...new Set([t.error, t.oauth_error, t.pat_error && `PAT: ${t.pat_error}`].filter(Boolean))];
+    const notes = errors.map((error) => `<div class="note bad" role="status">${esc(this._t("items_error", { error }))}</div>`).join("")
+      + (t.pat_truncated ? `<div class="note" role="status">${esc(this._t("o_more", { n: t.pat_truncated }))}</div>` : "");
+    const filters = repos.length > 1 ? `<label class="search"><select data-myissues-repo aria-label="${esc(this._t("select_repo"))}"><option value="">${esc(this._t("all_repos"))}</option>${repos.map((repo) => `<option value="${esc(repo)}"${repo === this._myIssuesRepo ? " selected" : ""}>${esc(repo)}</option>`).join("")}</select></label>` : "";
     const copy = issues.length
       ? `<button class="act quiet" data-action="copy-myissues">${githubPanelIcon("copy")}${esc(this._t("copy_links"))}</button>`
       : "";
     host.innerHTML = `
       ${top({ tone: t.error ? "bad" : issues.length ? "" : "muted", text: this._t("open_n", { n: issues.length }) }, this._fetchedLine(t),
-        `<div class="chips"><span class="grow"></span><button class="act quiet" data-action="myissues-refresh">${githubPanelIcon("refresh")}${esc(this._t("refresh"))}</button></div>${notes}`)}
+        `<div class="chips">${filters}<span class="grow"></span><button class="act quiet" data-action="myissues-refresh">${githubPanelIcon("refresh")}${esc(this._t("refresh"))}</button></div>${notes}`)}
       <div class="card list">
         <div class="lhead"><h2 class="lname">${esc(this._t("open_n", { n: issues.length }))}</h2><span class="grow"></span>${copy}</div>
         <div class="rows">${issues.length ? issues.map((i) => this._itemHtml(i, "issues")).join("") : `<div class="note">${esc(this._t("no_myissues"))}</div>`}</div>
       </div>`;
     host.querySelector("[data-action=myissues-refresh]")?.addEventListener("click", () => this._loadOwnedTodo(true));
-    host.querySelector("[data-action=copy-myissues]")?.addEventListener("click", (ev) => this._copyLinks(this._myIssues(), ev.currentTarget));
+    host.querySelector("[data-myissues-repo]")?.addEventListener("change", (ev) => {
+      this._myIssuesRepo = ev.target.value;
+      this._renderMyIssues();
+    });
+    host.querySelector("[data-action=copy-myissues]")?.addEventListener("click", (ev) => this._copyLinks(issues, ev.currentTarget));
   }
 }
 
