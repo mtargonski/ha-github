@@ -985,66 +985,35 @@ test("My repositories displays the exact downloads total", () => {
 });
 
 
-test("projects tab renders ordered board lanes, excludes closed issues and supports all three views", async () => {
+
+test("Issues Board groups dynamically by prefix, preserves filters and views, denies nonadmin", async () => {
   const p = panel();
-  p._hass.language = "pl";
-  p._hass.user = { is_admin: true, id: "admin" };
-  p._tab = "projects";
-  const host = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
-  p.shadowRoot.getElementById = (id) => id === "projects" ? host : null;
-  p._hass.callWS = async (msg) => {
-    assert.equal(msg.type, "github_card/project_board");
-    return { configured: true, title: "Test", owner: "owner", number: 1, status_order: ["Backlog", "Ready", "Done"],
-      issues: [{ repo: "owner/private", number: 1, title: "<Open>", state: "OPEN", project: { status: "Backlog" }, labels: [{ name: "area:ha" }] },
-        { repo: "owner/private", number: 2, title: "Closed", state: "CLOSED", project: { status: "Done" } }] };
+  p._hass.language = "pl"; p._hass.user = {is_admin:true,id:"admin"}; p._tab="issuesboard";
+  const host = {innerHTML:"",querySelector:()=>null,querySelectorAll:()=>[]};
+  p.shadowRoot.getElementById = id => id==="issuesboard"?host:null;
+  p._hass.callWS = async msg => {
+    assert.equal(msg.type,"github_card/dashboard_issues");
+    return {total:3,issues:[
+      {repo:"owner/private",number:1,title:"<Open>",labels:[{name:"status:backlog"},{name:"stage:review"}]},
+      {repo:"owner/private",number:2,title:"Second",labels:[{name:"status:custom"},{name:"stage:done"}]},
+      {repo:"owner/private",number:3,title:"Third",labels:[]}
+    ]};
   };
-  await p._loadProjectBoard();
-  assert.match(host.innerHTML, /&lt;Open&gt;/);
-  assert.match(host.innerHTML, /Ready <span>0/);
-  assert.match(host.innerHTML, /wyłącznie dostępne otwarte zgłoszenia/);
-  assert.doesNotMatch(host.innerHTML, /issues\/2|>Closed</);
-  assert.ok(host.innerHTML.indexOf("Backlog <span>") < host.innerHTML.indexOf("Done <span>"));
-  p._projectBoardMode = "table";
-  p._projectBoardFilters = { label: "area:ha" };
-  p._renderProjectBoard();
-  assert.match(host.innerHTML, /<table>/);
-  assert.match(host.innerHTML, /issues\/1/);
-  assert.doesNotMatch(host.innerHTML, /issues\/2/);
-  p._projectBoardMode = "list";
-  p._renderProjectBoard();
-  assert.match(host.innerHTML, /pb-list/);
-  assert.match(host.innerHTML, /issues\/1/);
-  p._hass.user = { is_admin: false };
-  p._renderProjectBoard();
-  assert.doesNotMatch(host.innerHTML, /owner\/private/);
+  await p._loadIssueBoard();
+  assert.match(host.innerHTML,/&lt;Open&gt;/);
+  assert.match(host.innerHTML,/custom <span>1/);
+  assert.match(host.innerHTML,/Bez pasującej etykiety/);
+  assert.doesNotMatch(host.innerHTML,/testing <span>/);
+  p._boardPrefix="stage"; p._renderIssueBoard();
+  assert.match(host.innerHTML,/review <span>1/);
+  p._issueBoardMode="table";p._issueBoardFilters={status:"review"};p._renderIssueBoard();
+  assert.match(host.innerHTML,/<table>/);assert.match(host.innerHTML,/issues\/1/);assert.doesNotMatch(host.innerHTML,/issues\/2/);
+  p._issueBoardMode="list";p._renderIssueBoard();assert.match(host.innerHTML,/pb-list/);
+  p._hass.user={is_admin:false};p._renderIssueBoard();assert.doesNotMatch(host.innerHTML,/owner\/private/);
 });
-
-test("project board discards a pending response after leaving the tab", async () => {
-  const p = panel();
-  p._hass.user = { is_admin: true };
-  p._tab = "projects";
-  let resolve;
-  p._hass.callWS = () => new Promise((done) => { resolve = done; });
-  const pending = p._loadProjectBoard();
-  p._tab = "owned";
-  p._clearProjectBoard();
-  resolve({ configured: true, issues: [{ title: "Private" }] });
-  await pending;
-  assert.equal(p._projectBoard, null);
-});
-
-test("projects request failure and unconfigured state render no private content", async () => {
-  const p = panel();
-  p._hass.language = "pl";
-  p._hass.user = { is_admin: true, id: "admin" };
-  p._tab = "projects";
-  const host = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
-  p.shadowRoot.getElementById = (id) => id === "projects" ? host : null;
-  p._hass.callWS = async () => { throw new Error("private secret"); };
-  await p._loadProjectBoard();
-  assert.match(host.innerHTML, /Nie udało się odczytać projektu/);
-  assert.doesNotMatch(host.innerHTML, /private secret/);
-  p._hass.callWS = async () => ({ configured: false, issues: [] });
-  await p._loadProjectBoard();
-  assert.match(host.innerHTML, /Skonfiguruj token Projects/);
+test("Issues Board discards late results after leaving", async () => {
+  const p=panel();p._hass.user={is_admin:true};p._tab="issuesboard";
+  let resolve;p._hass.callWS=()=>new Promise(done=>{resolve=done;});
+  const pending=p._loadIssueBoard();p._tab="owned";p._clearIssueBoard();
+  resolve({issues:[{title:"Private"}]});await pending;assert.equal(p._issueBoard,null);
 });

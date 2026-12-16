@@ -10,10 +10,7 @@
         "description": "Puste pola tokenów zachowują zapisane wartości. Projects: Classic PAT z read:project (lub project). Dodatkowe uprawnienia są akceptowane; repo może być potrzebne do identyfikacji prywatnych zgłoszeń i daje szeroki dostęp. Integracja odczytuje Projects bez zapisu. Podaj numer projektu z adresu GitHub.",
         "data": {
           "personal_access_token": "Token dostępu osobistego",
-          "remove_pat": "Usuń token repozytoriów",
-          "projects_access_token": "Classic PAT do Projects",
-          "projects_number": "Numer projektu",
-          "remove_projects": "Usuń konfigurację Projects"
+          "remove_pat": "Usuń token repozytoriów"
         }
       }
     },
@@ -23,13 +20,7 @@
     },
     "error": {
       "invalid_token": "Nieprawidłowy token lub brak dostępu.",
-      "cannot_connect": "Nie można połączyć się z GitHub.",
-      "project_required": "Podaj token Projects i numer projektu.",
-      "project_requires_pat": "Najpierw skonfiguruj token repozytoriów.",
-      "project_account_mismatch": "Tokeny muszą należeć do tego samego konta.",
-      "project_token_type": "Wymagany Classic PAT (ghp_).",
-      "project_access": "Brak dostępu do projektu. Sprawdź numer i read:project.",
-      "project_scope": "Token musi mieć uprawnienie read:project lub project."
+      "cannot_connect": "Nie można połączyć się z GitHub."
     }
   },
   "services": {

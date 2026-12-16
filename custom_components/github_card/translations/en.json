@@ -10,10 +10,7 @@
         "description": "Blank token fields preserve stored credentials. Projects: classic PAT with read:project (or project). Additional scopes are accepted; repo may be needed to identify private issues and grants broad access. The integration uses read-only Projects queries. Enter the project number from its GitHub URL.",
         "data": {
           "personal_access_token": "Personal access token",
-          "remove_pat": "Remove repository token",
-          "projects_access_token": "Classic PAT for Projects",
-          "projects_number": "Project number",
-          "remove_projects": "Remove Projects configuration"
+          "remove_pat": "Remove repository token"
         }
       }
     },
@@ -23,13 +20,7 @@
     },
     "error": {
       "invalid_token": "Invalid token or access denied.",
-      "cannot_connect": "Cannot connect to GitHub.",
-      "project_required": "Enter the Projects token and project number.",
-      "project_requires_pat": "Configure the repository PAT first.",
-      "project_account_mismatch": "Both tokens must belong to the same account.",
-      "project_token_type": "A classic PAT (ghp_) is required.",
-      "project_access": "Project access denied. Check number and read:project.",
-      "project_scope": "The token must include read:project or project."
+      "cannot_connect": "Cannot connect to GitHub."
     }
   },
   "services": {

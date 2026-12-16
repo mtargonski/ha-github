@@ -216,7 +216,7 @@ export const GITHUB_PANEL_STYLE = `
        counters as small pills, pill buttons, the project's purple as accent ── */
     :host { --gh-sec:color-mix(in srgb, var(--primary-text-color) 6%, var(--card-background-color, #fff)); --gh-ink:color-mix(in srgb, var(--gh-accent) 70%, var(--primary-text-color)); }
     main { max-width:1180px; }
-    main.projects-wide { max-width:none; width:100%; min-width:0; }
+    main.issuesboard-wide { max-width:none; width:100%; min-width:0; }
     #projects { min-width:0; }
     .pb-header { margin-bottom:16px; }
     .pb-title { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }

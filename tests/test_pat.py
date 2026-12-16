@@ -344,29 +344,17 @@ async def test_dashboard_issues_all_repositories(hass, entry, hass_ws_client):
         assert "pulls" not in msg["result"]
 
 
-async def test_projects_token_preserves_repository_pat(hass, entry):
-    from custom_components.github_card.projects import PROJECT_TOKEN, PROJECT_NUMBER, PROJECT_OWNER
-
+async def test_removed_legacy_projects_credentials_preserve_pat(hass, entry, hass_ws_client):
+    hass.config_entries.async_update_entry(entry, data={
+        **entry.data, "projects_access_token": "ghp_obsolete", "projects_owner": "owner", "projects_number": 2,
+    })
     await _setup(hass, entry)
-    with (
-        patch("custom_components.github_card.config_flow.validate_pat", AsyncMock(return_value="owner")),
-        patch("custom_components.github_card.config_flow.validate_project", AsyncMock()),
-    ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {PROJECT_TOKEN: "ghp_fake", PROJECT_NUMBER: 2}
-        )
-        assert result["type"] is FlowResultType.ABORT
-        assert entry.data[PAT_KEY] == SECRET
-        assert entry.data[PROJECT_TOKEN] == "ghp_fake"
-        assert entry.data[PROJECT_OWNER] == "owner"
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
-        )
-        assert "ghp_fake" not in str(result) and SECRET not in str(result)
-        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"remove_projects": True})
-        assert result["type"] is FlowResultType.ABORT
-        assert PROJECT_TOKEN not in entry.data
-        assert entry.data[PAT_KEY] == SECRET
+    assert entry.data[PAT_KEY] == SECRET
+    assert not any(key.startswith("projects_") for key in entry.data)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+    )
+    assert "ghp_obsolete" not in str(result) and SECRET not in str(result)
+    assert "projects_access_token" not in str(result)
+    msg = await _ws(hass, hass_ws_client, {"type": f"{DOMAIN}/project_board"})
+    assert not msg["success"]

@@ -134,8 +134,8 @@ export class GitHubPanel extends HTMLElement {
     const head = !first && (Boolean(hass?.themes?.darkMode) !== Boolean(this._hass?.themes?.darkMode) || Date.now() - (this._headAt || 0) > 30000);
     this._hass = hass;
     if (identityChanged) {
-      this._clearProjectBoard();
-      if (!first && this._tab === "projects") this._loadProjectBoard();
+      this._clearIssueBoard();
+      if (!first && this._tab === "issuesboard") this._loadIssueBoard();
     }
     if (this._menu) this._menu.hass = hass;
     if (this._tabMenu) this._tabMenu.hass = hass;
@@ -152,7 +152,7 @@ export class GitHubPanel extends HTMLElement {
     this._watchConnection(true);
     // Back on the panel after a failed load: try again now.
     if (this._hass && this._failed) this._reload();
-    if (this._tab === "projects" && !this._projectBoard && !this._projectBoardBusy) this._loadProjectBoard();
+    if (this._tab === "issuesboard" && !this._issueBoard && !this._issueBoardBusy) this._loadIssueBoard();
   }
 
   disconnectedCallback() {
@@ -160,7 +160,7 @@ export class GitHubPanel extends HTMLElement {
     this._fold = null;
     this._watchConnection(false);
     clearTimeout(this._retryTimer);
-    this._clearProjectBoard();
+    this._clearIssueBoard();
     if (this._unsub) {
       this._unsub.then((off) => off()).catch(() => {});
       this._unsub = null;
@@ -180,7 +180,7 @@ export class GitHubPanel extends HTMLElement {
   _watchConnection(on) {
     const connection = this._hass?.connection;
     if (!connection?.addEventListener) return;
-    this._onReady ||= () => { this._reload(); if (this._tab === "projects") this._loadProjectBoard(); };
+    this._onReady ||= () => { this._reload(); if (this._tab === "issuesboard") this._loadIssueBoard(); };
     connection.removeEventListener("ready", this._onReady);
     if (on) connection.addEventListener("ready", this._onReady);
   }
@@ -225,7 +225,7 @@ export class GitHubPanel extends HTMLElement {
   }
 
   _t(key, vars = {}) {
-    if (key === "projects") return this._lang() === "pl" ? "Projekty" : "Projects";
+    if (key === "issuesboard") return "Issues Board";
     let text = GITHUB_PANEL_STRINGS[this._lang()][key] ?? GITHUB_PANEL_STRINGS.en[key] ?? key;
     for (const [k, v] of Object.entries(vars)) text = text.replace(`{${k}}`, () => (k === "error" ? this._errorText(v) : v));
     return text;
@@ -249,8 +249,8 @@ export class GitHubPanel extends HTMLElement {
           if (!this._busy && changes.some((ev) => ev?.entry?.domain === "github")) this._load();
           if (changes.some((ev) => ev?.entry?.domain === "github_card")) {
             // Invalidate any outstanding admin requests when the PAT config changes.
-            this._clearProjectBoard();
-            if (this._tab === "projects") this._loadProjectBoard();
+            this._clearIssueBoard();
+            if (this._tab === "issuesboard") this._loadIssueBoard();
             this._ownedSeq = (this._ownedSeq || 0) + 1;
             this._ownedTodoSeq = (this._ownedTodoSeq || 0) + 1;
             for (const row of this._owned?.repositories || []) {
@@ -400,8 +400,8 @@ export class GitHubPanel extends HTMLElement {
     const previous = this._tab;
     this._tab = tab;
     const root = this.shadowRoot;
-    root.querySelector?.("main")?.classList.toggle("projects-wide", tab === "projects");
-    if (previous === "projects" && tab !== "projects") this._clearProjectBoard();
+    root.querySelector?.("main")?.classList.toggle("issuesboard-wide", tab === "issuesboard");
+    if (previous === "issuesboard" && tab !== "issuesboard") this._clearIssueBoard();
     for (const button of root.querySelectorAll?.(".tab") || []) {
       const selected = button.dataset.tab === tab;
       button.classList.toggle("active", selected);
@@ -419,9 +419,9 @@ export class GitHubPanel extends HTMLElement {
     if (tab === "mine" && !this._mine && !this._mineBusy) this._loadMine();
     if (tab === "branches" && !this._branches && !this._branchesBusy) this._loadBranches();
     if (tab === "owned" && !this._owned && !this._ownedBusy) this._loadOwned();
-    if (tab === "projects") {
-      if (!this._projectBoard && !this._projectBoardBusy) this._loadProjectBoard();
-      this._renderProjectBoard();
+    if (tab === "issuesboard") {
+      if (!this._issueBoard && !this._issueBoardBusy) this._loadIssueBoard();
+      this._renderIssueBoard();
     }
     if (tab === "myissues") {
       if (!this._ownedTodo) this._loadOwnedTodo();
@@ -448,7 +448,7 @@ export class GitHubPanel extends HTMLElement {
         <section id="tab-repos" role="tabpanel" aria-labelledby="tabbtn-repos"><div id="repos"></div></section>
         <section id="tab-owned" role="tabpanel" aria-labelledby="tabbtn-owned"><div id="owned"></div></section>
         <section id="tab-myissues" role="tabpanel" aria-labelledby="tabbtn-myissues"><div id="myissues"></div></section>
-        <section id="tab-projects" role="tabpanel" aria-labelledby="tabbtn-projects"><div id="projects"></div></section>
+        <section id="tab-issuesboard" role="tabpanel" aria-labelledby="tabbtn-issuesboard"><div id="issuesboard"></div></section>
         <section id="tab-issues" role="tabpanel" aria-labelledby="tabbtn-issues"><div id="issues"></div></section>
         <section id="tab-pulls" role="tabpanel" aria-labelledby="tabbtn-pulls"><div id="pulls"></div></section>
         <section id="tab-mine" role="tabpanel" aria-labelledby="tabbtn-mine"><div id="mine"></div></section>
@@ -498,7 +498,7 @@ export class GitHubPanel extends HTMLElement {
       tabs: ".tabs",
       tab: ".tab:not([hidden])",
       key: (b) => b.dataset.tab,
-      icons: { repos: I.code, owned: I.account, myissues: I.issue, projects: I.code, issues: I.issue, pulls: I.pr, mine: I.account, branches: I.branch, create: I.plus, settings: I.cog },
+      icons: { repos: I.code, owned: I.account, myissues: I.issue, issuesboard: I.issue, issues: I.issue, pulls: I.pr, mine: I.account, branches: I.branch, create: I.plus, settings: I.cog },
       badge: ".badge",
       name: ".topbar .bname",
       sub: ".topbar .bsub",

@@ -78,64 +78,30 @@ test("refresh failure clears previous private data", async () => {
 });
 
 
-test("projects metadata is escaped, grouped, and redaction is shown without hiding issues", async () => {
-  const c = card(async () => ({
-    issues: [{ ...row, project: { status: "<In Progress>", priority: "High" } }, { ...row, number: 8 }],
-    total: 2, project: { configured: true, matched: 1, redacted: 1 },
-  }));
-  c._config.group_by_status = true;
-  await c._load();
-  assert.match(c.shadowRoot.innerHTML, /&lt;In Progress&gt;/);
-  assert.match(c.shadowRoot.innerHTML, /Priorytet: High/);
-  assert.match(c.shadowRoot.innerHTML, /Brak dostępnego statusu/);
-  assert.match(c.shadowRoot.innerHTML, /GitHub ukrył elementy projektu/);
-  assert.match(c.shadowRoot.innerHTML, /Dopasowania w projekcie: 1/);
-  assert.equal(c._rows.length, 2);
-  c.disconnectedCallback();
-  assert.equal(c._project, null);
-});
 
-test("project permission failure does not hide repository issues", async () => {
-  const c = card(async () => ({
-    issues: [row], total: 1, project: { configured: true, error: "project_access" },
-  }));
+test("label prefix groups dynamically, escapes values and handles missing/conflicting labels", async () => {
+  const c = card(async () => ({issues: [
+    {...row, labels:[{name:"stage:<Review>"}]},
+    {...row, number:8, labels:[]},
+    {...row, number:9, labels:[{name:"stage:a"},{name:"stage:b"}]}
+  ],total:3}));
+  c._config = issueCardConfig({repository:"owner/private",status_prefix:"stage:",group_by_status:true});
   await c._load();
-  assert.equal(c._rows.length, 1);
-  assert.match(c.shadowRoot.innerHTML, /Dane projektu niedostępne/);
+  assert.match(c.shadowRoot.innerHTML,/&lt;Review&gt;/);
+  assert.match(c.shadowRoot.innerHTML,/Brak dostępnego statusu/);
+  assert.match(c.shadowRoot.innerHTML,/Sprzeczne etykiety/);
+  assert.equal(c._rows.length,3);
   c.disconnectedCallback();
 });
-
-
-test("project status and priority order follow GitHub options, unknown values last", () => {
-  assert.deepEqual(issueOrder(["Analysis", "", "Backlog", "Testing", "Other"], ["Backlog", "Analysis", "Testing"]), ["Backlog", "Analysis", "Testing", "Other", ""]);
-  const a = { ...row, number: 1, project: { status: "Backlog", priority: "P2" }, labels: [{ name: "area:ha" }] };
-  const b = { ...row, number: 2, project: { status: "Analysis", priority: "P0" }, labels: [{ name: "area:homelab" }] };
-  assert.deepEqual(issueFilterRows([a, b], {}, ["P0", "P2"], true), [b, a]);
-  assert.deepEqual(issueFilterRows([a, b], { status: "Backlog", area: "area:ha" }), [a]);
-  assert.deepEqual(issueFilterRows([a, b], { search: "#2" }), [b]);
-  assert.deepEqual(issueFilterRows([a, b], { priority: "P0", area: "area:ha" }), []);
+test("priority sorting and arbitrary prefix filters use labels only", () => {
+  const a = {...row, number:1, labels:[{name:"stage:backlog"},{name:"priority:low"},{name:"area:ha"}]};
+  const b = {...row, number:2, labels:[{name:"stage:review"},{name:"priority:critical"}]};
+  assert.deepEqual(issueFilterRows([a,b],{},["critical","low"],true,"stage"),[b,a]);
+  assert.deepEqual(issueFilterRows([a,b],{status:"backlog",area:"area:ha"},[],false,"stage"),[a]);
+  assert.deepEqual(issueFilterRows([a,b],{search:"#2"}),[b]);
 });
-
-test("groups are collapsible, project order is preserved and optional metadata displayed", async () => {
-  const c = card(async () => ({
-    issues: [{ ...row, number: 1, project: { status: "Analysis" } }, { ...row, number: 2, project: { status: "Backlog", package: "Release A", target_date: "2027-01-05" } }],
-    total: 2, project: { configured: true, matched: 2, redacted: 0, status_order: ["Backlog", "Analysis"] },
-  }));
-  c._config.group_by_status = true;
-  c._config.collapse_groups = true;
-  await c._load();
-  const html = c.shadowRoot.innerHTML;
-  assert.match(html, /<details data-group="0">/);
-  assert.ok(html.indexOf('class="group">Backlog') < html.indexOf('class="group">Analysis'));
-  assert.match(html, /Pakiet: Release A/);
-  assert.match(html, /Termin: 2027-01-05/);
-  assert.doesNotMatch(html, /Dopasowania w projekcie: 2/);
-  c.disconnectedCallback();
-});
-
-
 test("table mode uses full grid width and filters arbitrary labels", async () => {
-  const c = card(async () => ({ issues: [{ ...row, labels: [{ name: "bug" }], project: { status: "Backlog" } }, { ...row, number: 8, labels: [{ name: "enhancement" }] }], total: 2 }));
+  const c = card(async () => ({ issues: [{ ...row, labels: [{ name: "bug" }] }, { ...row, number: 8, labels: [{ name: "enhancement" }] }], total: 2 }));
   c._config = issueCardConfig({ repository: "owner/private", view_mode: "table" });
   c._filters.label = "bug";
   await c._load();

@@ -48,6 +48,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Add the sidebar panel, load the card on every dashboard, and watch for new issues / pull requests."""
+    # Remove obsolete credentials before any integration work; never log their values.
+    legacy_keys = {"projects_access_token", "projects_owner", "projects_number"}
+    if legacy_keys.intersection(entry.data) or legacy_keys.intersection(entry.options):
+        hass.config_entries.async_update_entry(
+            entry, data={k: v for k, v in entry.data.items() if k not in legacy_keys},
+            options={k: v for k, v in entry.options.items() if k not in legacy_keys},
+        )
     await async_check_legacy_dashboard(hass)
     await async_register_panel(hass)
 

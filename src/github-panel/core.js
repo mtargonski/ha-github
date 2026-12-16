@@ -27,10 +27,10 @@
  *   notifications, and the title bar hidden (the tabs and the menu button stay).
  */
 
-export const GITHUB_PANEL_VERSION = "2.27.4-dev.7";
+export const GITHUB_PANEL_VERSION = "2.27.4-dev.8.2";
 // No Activity tab since 2.3.0: the Repositories tab shows the same; /github-config/activity opens Repositories.
 // Your own first (repositories, issues, pull requests), then the followed repositories of other accounts and theirs
-export const GITHUB_PANEL_TABS = ["owned", "myissues", "projects", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
+export const GITHUB_PANEL_TABS = ["owned", "myissues", "issuesboard", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
 // The tab of the base address (/github-config), the first one
 export const GITHUB_PANEL_HOME = "owned";
 // Upper bound of the minimum age of the Branches tab, in days (kept in step with const.py)

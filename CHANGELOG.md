@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.27.4-dev.8.2 - 2026-12-16
+
+- Remove GitHub Projects support and obsolete Classic PAT from integration configuration on setup. Issues Board and dashboard grouping use configurable label prefix (default status); priority uses priority labels. No changes to GitHub project data.
+
 ## 2.27.4-dev.7 - 2026-12-16
 
 ### Fork preview

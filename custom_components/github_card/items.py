@@ -35,7 +35,7 @@ _NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 _FIELDS = (
     "number title url createdAt updatedAt author { login } comments { totalCount } "
-    "labels(first: 6) { nodes { name color } }"
+    "labels(first: 50) { totalCount nodes { name color } }"
 )
 _ORDER = f"states: OPEN, first: {PER_REPO}, orderBy: {{field: UPDATED_AT, direction: DESC}}"
 
