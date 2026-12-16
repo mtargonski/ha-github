@@ -174,20 +174,23 @@ export class GitHubIssuesCard extends HTMLElement {
     if (!this._config || !this.shadowRoot) return;
     const s = issueCopy(this._hass);
     const config = this._config;
-    const title = esc(config.title || s.title);
     const admin = this._admin();
+    const title = esc((admin && config.title) || s.title);
     const rows = admin ? this._rows : [];
-    const date = this._updated && Number.isFinite(Number(this._updated)) ? new Date(Number(this._updated) * 1000).toLocaleString(this._hass?.language || "en") : "";
+    const date = this._updated && Number.isFinite(Number(this._updated)) ? new Date(Number(this._updated) * 1000).toLocaleString(s === ISSUES_COPY.pl ? "pl" : "en") : "";
     const status = !admin ? s.denied : this._error ? s.error : this._busy && !this._loaded ? s.loading : this._loaded && !rows.length ? s.empty : "";
     const count = this._loaded && admin && !this._error ? `<span class="count">${esc(this._total)}</span>` : "";
     const items = rows.map((row) => {
       // Build links from validated owner/name and issue number, never from untrusted URL fields.
       const href = "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
+      const updated = row.updated && Number.isFinite(Date.parse(row.updated))
+        ? new Date(row.updated).toLocaleDateString(issueCopy(this._hass) === ISSUES_COPY.pl ? "pl" : "en")
+        : "";
       const labels = config.show_labels ? (Array.isArray(row.labels) ? row.labels.slice(0, 6) : []).map((label) => {
         const color = /^[0-9a-f]{6}$/i.test(label?.color || "") ? "#" + label.color : "var(--secondary-text-color)";
         return `<span class="label" style="--label-color:${color}">${esc(label?.name)}</span>`;
       }).join("") : "";
-      return `<a class="issue" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><ha-icon class="dot" icon="mdi:record-circle-outline"></ha-icon><span class="body"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number}</small>${labels ? `<span class="labels">${labels}</span>` : ""}</span><ha-icon class="open" icon="mdi:open-in-new"></ha-icon></a>`;
+      return `<a class="issue" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><ha-icon class="dot" icon="mdi:record-circle-outline"></ha-icon><span class="body"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number}${updated ? " · " + esc(s.updated + ": " + updated) : ""}</small>${labels ? `<span class="labels">${labels}</span>` : ""}</span><ha-icon class="open" icon="mdi:open-in-new"></ha-icon></a>`;
     }).join("");
     this.shadowRoot.innerHTML = `<style>
       :host{display:block} ha-card{padding:16px;overflow:hidden} header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
