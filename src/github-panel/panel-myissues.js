@@ -30,8 +30,8 @@ class GitHubPanelMyIssues {
     const issues = this._myIssuesRepo ? all.filter((issue) => issue.repo === this._myIssuesRepo) : all;
     const errors = [...new Set([t.error, t.oauth_error, t.pat_error && `PAT: ${t.pat_error}`].filter(Boolean))];
     const notes = errors.map((error) => `<div class="note bad" role="status">${esc(this._t("items_error", { error }))}</div>`).join("")
-      + (t.pat_truncated ? `<div class="note" role="status">${esc(this._t("pat_list_limit"))}</div>` : "");
-    const filters = repos.length > 1 ? `<label class="search"><select data-myissues-repo aria-label="${esc(this._t("pat_filter_repo"))}"><option value="">${esc(this._t("pat_all_repos"))}</option>${repos.map((repo) => `<option value="${esc(repo)}"${repo === this._myIssuesRepo ? " selected" : ""}>${esc(repo)}</option>`).join("")}</select></label>` : "";
+      + (t.pat_truncated ? `<div class="note" role="status">${esc(this._t("o_more", { n: t.pat_truncated }))}</div>` : "");
+    const filters = repos.length > 1 ? `<label class="search"><select data-myissues-repo aria-label="${esc(this._t("select_repo"))}"><option value="">${esc(this._t("all_repos"))}</option>${repos.map((repo) => `<option value="${esc(repo)}"${repo === this._myIssuesRepo ? " selected" : ""}>${esc(repo)}</option>`).join("")}</select></label>` : "";
     const copy = issues.length
       ? `<button class="act quiet" data-action="copy-myissues">${githubPanelIcon("copy")}${esc(this._t("copy_links"))}</button>`
       : "";
