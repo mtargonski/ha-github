@@ -4,10 +4,22 @@
       "user": {
         "title": "GitHub Card",
         "description": "Dodaje panel GitHub do paska bocznego (tylko administratorzy), aby śledzić repozytoria w integracji GitHub, oraz karty GitHub do pulpitów."
+      },
+      "reconfigure": {
+        "title": "Uwierzytelnianie GitHub",
+        "description": "Wprowadź nowy token PAT. Puste pole usuwa zapisany token i przywraca OAuth. Obsługa PAT jest w trakcie rozwoju.",
+        "data": {
+          "personal_access_token": "Token dostępu osobistego"
+        }
       }
     },
     "abort": {
-      "single_instance_allowed": "GitHub Card jest już skonfigurowany."
+      "single_instance_allowed": "GitHub Card jest już skonfigurowany.",
+      "reconfigure_successful": "Zapisano konfigurację."
+    },
+    "error": {
+      "invalid_token": "Nieprawidłowy token lub brak dostępu.",
+      "cannot_connect": "Nie można połączyć się z GitHub."
     }
   },
   "services": {
