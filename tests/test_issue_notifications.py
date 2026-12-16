@@ -18,7 +18,8 @@ KEY = ("owner/private", 321)
 def test_changes_baseline_and_completion_deduplication():
     marks, counts = calculate_changes(SALT, None, {KEY: ("OPEN", "backlog")}, CONFIG)
     assert counts == {}
-    assert "owner/private" not in str(marks) and "321" not in str(marks)
+    assert "owner/private" not in str(marks)
+    assert all(len(key) == 64 and len(value[1]) == 64 for key, value in marks.items())
     marks, counts = calculate_changes(SALT, marks, {KEY: ("OPEN", "testing")}, CONFIG)
     assert counts == {"testing": 1}
     marks, counts = calculate_changes(SALT, marks, {KEY: ("OPEN", "testing")}, CONFIG)
@@ -140,3 +141,29 @@ async def test_workflow_settings_admin_only(hass, hass_ws_client, hass_read_only
     await client.send_json_auto_id({**payload, "issue_notify_enabled": True})
     assert not (await client.receive_json())["success"]
     assert not entry.options["issue_notify_enabled"]
+
+
+async def test_private_repo_issues_are_read_with_pat_only(hass):
+    with (
+        patch("custom_components.github_card.issue_notifications._viewer", AsyncMock(side_effect=[("owner", None), ("owner", None)])),
+        patch("custom_components.github_card.issue_notifications._public_visibility", AsyncMock(return_value=(False, "repo_unavailable"))) as visibility,
+        patch("custom_components.github_card.issue_notifications._read_repo", AsyncMock(return_value=({321: ("OPEN", "testing")}, None))) as read,
+    ):
+        result, error = await async_read_workflow(hass, CONFIG, "oauth", "pat")
+        assert result == {KEY: ("OPEN", "testing")} and error is None
+        assert visibility.call_args.args[1] == "oauth"
+        read.assert_awaited_once()
+        assert read.call_args.args[1:4] == ("pat", "owner/private", True)
+
+
+async def test_poller_credentials_change_discards_pending_read(hass):
+    poller = IssueWorkflowPoller(hass, lambda: CONFIG)
+    poller._active = True
+    with (
+        patch.object(poller, "_credentials", side_effect=[("oauth", "pat"), ("oauth", "new_pat")]),
+        patch("custom_components.github_card.issue_notifications.async_read_workflow", AsyncMock(return_value=({KEY: ("OPEN", "testing")}, None))),
+        patch.object(poller._store, "async_save", AsyncMock()) as save,
+    ):
+        await poller._fetch()
+        assert poller.last_result == "account_or_settings_changed"
+        save.assert_not_awaited()

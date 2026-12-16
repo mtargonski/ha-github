@@ -33,7 +33,6 @@ EVENT = f"{DOMAIN}_issue_workflow"
 MAX_REPOS = 5
 MAX_PAGES = 5
 PAGE_SIZE = 100
-PREFIX = re.compile(r"[a-z0-9][a-z0-9_.-]{0,39}")
 TARGET = re.compile(r"notify\.mobile_app_[a-z0-9_]+")
 QUERY = """
 query($owner: String!, $name: String!, $after: String) {
@@ -174,6 +173,25 @@ async def _read_repo(session, token, repo, private, login, prefix):
     return None, "issue_limit"
 
 
+async def _public_visibility(session, token, repo, login):
+    """Check visibility before requesting any issue nodes with OAuth."""
+    owner, name = repo.split("/", 1)
+    data, error = await _query(session, token,
+        "query($owner: String!, $name: String!) { viewer { login } rateLimit { remaining } repository(owner: $owner, name: $name) { nameWithOwner isPrivate isArchived } }",
+        {"owner": owner, "name": name})
+    if error:
+        return False, error
+    if (data.get("rateLimit") or {}).get("remaining", 1000) < 100:
+        return False, "rate_limit"
+    viewer = (data.get("viewer") or {}).get("login")
+    if not isinstance(viewer, str) or viewer.casefold() != login:
+        return False, "account_changed"
+    node = data.get("repository")
+    if not isinstance(node, dict) or node.get("isArchived") or str(node.get("nameWithOwner", "")).casefold() != repo:
+        return False, "repo_unavailable"
+    return node.get("isPrivate") is False, "repo_unavailable"
+
+
 async def async_read_workflow(hass, config, oauth, pat):
     """No OAuth private rows, no PAT rows from a different identity."""
     session = async_get_clientsession(hass)
@@ -191,7 +209,9 @@ async def async_read_workflow(hass, config, oauth, pat):
     for repo in _parts(config["issue_notify_repositories"]):
         rows, error = None, "repo_unavailable"
         if oauth:
-            rows, error = await _read_repo(session, oauth, repo, False, public_login, config["issue_notify_prefix"])
+            is_public, error = await _public_visibility(session, oauth, repo, public_login)
+            if is_public:
+                rows, error = await _read_repo(session, oauth, repo, False, public_login, config["issue_notify_prefix"])
         # OAuth cannot supply private data. A PAT may independently authorize it.
         if rows is None and pat and error not in ("rate_limit", "http_429", "http_403", "http_401", "account_changed"):
             rows, error = await _read_repo(session, pat, repo, True, private_login, config["issue_notify_prefix"])
@@ -239,6 +259,7 @@ class IssueWorkflowPoller(IntervalPoller):
         self._next = 0.0
         self._failures = 0
         self.last_result = "disabled"
+        self._last_config = None
 
     def _interval(self):
         config = notification_config(self._options())
@@ -250,6 +271,7 @@ class IssueWorkflowPoller(IntervalPoller):
     @callback
     def async_start(self):
         self._active = True
+        self._last_config = notification_config(self._options())
         stop = super().async_start()
         @callback
         def _stop():
@@ -259,11 +281,17 @@ class IssueWorkflowPoller(IntervalPoller):
 
     @callback
     def async_reschedule(self):
-        self._next = 0.0
-        self._failures = 0
+        config = notification_config(self._options())
+        changed = config != self._last_config
+        self._last_config = config
+        if changed:
+            self._next = 0.0
+            self._failures = 0
         if not self._interval():
             self.last_result = "disabled"
         super().async_reschedule()
+        if changed and self._interval():
+            self.async_refresh_soon()
 
     def _credentials(self):
         return access_token(self._hass, github_entry(self._hass)), pat_token(self._hass)
@@ -289,7 +317,11 @@ class IssueWorkflowPoller(IntervalPoller):
                 self._next = time.monotonic() + min(3600, config["issue_notify_minutes"] * 60 * 2 ** min(self._failures, 6))
                 self.last_result = error or "read_failed"
                 return
-            stored = await self._store.async_load() or {}
+            try:
+                stored = await self._store.async_load() or {}
+            except Exception:
+                self.last_result = "storage_failed"
+                return
             if not isinstance(stored, dict):
                 stored = {}
             salt = stored.get("salt")
@@ -308,7 +340,11 @@ class IssueWorkflowPoller(IntervalPoller):
                 return
             # At-most-once delivery: save before notifying. A crash between save
             # and delivery can lose a notification, but cannot replay private data.
-            await self._store.async_save({"salt": salt, "scope": scope, "marks": marks})
+            try:
+                await self._store.async_save({"salt": salt, "scope": scope, "marks": marks})
+            except Exception:
+                self.last_result = "storage_failed"
+                return
             self._failures = 0
             self._next = 0.0
             self.last_result = "baseline" if old is None else "ok"

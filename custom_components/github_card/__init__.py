@@ -14,11 +14,11 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, Event, HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.helpers.storage import Store
 
 from .account import forget_account
 from .const import BADGE_URL, CARD_URL, DEFAULTS, DOMAIN, LEGACY_CARD_PATH, PANEL_PATH, PANEL_URL, VERSION
 from .issue_notifications import IssueWorkflowPoller, STORAGE_KEY
-from homeassistant.helpers.storage import Store
 
 from .legacy_dashboard import async_check_legacy_dashboard
 from .notify import NewItemNotifier
@@ -120,7 +120,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop the card's dashboard resource."""
+    """Drop the card resource and opaque workflow baseline."""
+    await Store(hass, 1, STORAGE_KEY, private=True).async_remove()
     if (resources := _storage_resources(hass)) is None:
         return
     hass.data[CARD_LOADED] = False

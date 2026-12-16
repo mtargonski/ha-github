@@ -56,6 +56,7 @@ class GitHubPanelSettings {
     const targets = Object.keys(this._hass?.services?.notify || {}).filter(name => /^mobile_app_[a-z0-9_]+$/.test(name)).map(name=>"notify."+name).sort();
     const statuses = {disabled:text("Disabled","Wyłączone"),baseline:text("Initial baseline saved","Zapisano stan początkowy"),ok:text("Last scan successful","Ostatni odczyt poprawny"),recipient_unavailable:text("Recipient unavailable","Odbiorca niedostępny"),delivery_failed:text("Delivery failed","Błąd wysyłki"),rate_limit:text("API limit – backoff","Limit API – wstrzymano odczyt")};
     const status = this._workflowStatus || "disabled";
+    const saveError = this._workflowSaveError ? `<p class="note warn" role="alert">${esc(text("Settings not saved. Check exact repository names, recipients, prefix and scan interval.","Nie zapisano ustawień. Sprawdź nazwy repozytoriów, odbiorców, prefiks i odstęp odczytu."))}</p>` : "";
     return `<div class="card list" data-issue-workflow>
       <div class="lhead"><h2 class="lname">${esc(text("Issue workflow notifications","Powiadomienia o zadaniach"))}</h2></div>
       <div class="rows">${toggle("issue_notify_enabled",text("Enable workflow monitoring","Włącz monitorowanie zadań"))}</div>
@@ -67,7 +68,7 @@ class GitHubPanelSettings {
       ${targets.length?`<small class="note">${esc(text("Available recipients: ","Dostępni odbiorcy: ")+targets.join(", "))}</small>`:""}
       <div class="rows">${toggle("issue_notify_new",text("New issues","Nowe zgłoszenia"))}${toggle("issue_notify_closed",text("Completed issues (done or closed)","Zakończone zadania (done lub zamknięte)"))}${toggle("issue_notify_events",text("Emit aggregate HA events","Emituj zbiorcze zdarzenia HA"))}</div>
       <p class="note">${esc(text("Explicit recipients only. Push messages and events contain counts, not private titles or links. First scan is silent. Changes between scans can be missed. Monitoring needs at least one repository and a recipient or events.","Tylko jawnie wskazani odbiorcy. Push i zdarzenia zawierają liczniki, bez prywatnych tytułów i linków. Pierwszy odczyt jest cichy. Zmiany między odczytami mogą zostać pominięte. Wymagane repozytorium i odbiorca lub zdarzenia."))}</p>
-      <p class="note" role="status">${esc(text("Monitoring: ","Monitorowanie: ")+(statuses[status] || status))}</p>
+      <p class="note" role="status">${esc(text("Monitoring: ","Monitorowanie: ")+(statuses[status] || status))}</p>${saveError}
       </div>`;
   }
 
@@ -202,6 +203,7 @@ class GitHubPanelSettings {
 
   async _save() {
     const draft = { ...this._draft };
+    this._workflowSaveError = false;
     if ("refresh_minutes" in draft) {
       const n = Math.round(Number(draft.refresh_minutes));
       draft.refresh_minutes = Number.isFinite(n)
@@ -228,8 +230,9 @@ class GitHubPanelSettings {
         this._draft = {};
         this._saved = true;
         this._syncBare();
-      }
+      } else if (Object.keys(draft).some(k=>k.startsWith("issue_notify_"))) this._workflowSaveError = true;
     } catch (err) {
+      if (Object.keys(draft).some(k=>k.startsWith("issue_notify_"))) this._workflowSaveError = true;
       console.error("GitHub panel: could not save the settings", err);
     }
     this._renderSettings();
