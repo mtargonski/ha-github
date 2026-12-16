@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.4.1 - 2026-12-16
+
+### Fork preview
+- Require Projects read scope rather than rejecting additional classic PAT scopes. Accept repo + read:project for the private-item identity test, without enabling write operations.
+
 ## 2.27.4-dev.4 - 2026-12-16
 
 ### Fork preview
