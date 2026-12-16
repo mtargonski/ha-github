@@ -27,7 +27,7 @@
  *   notifications, and the title bar hidden (the tabs and the menu button stay).
  */
 
-const GITHUB_PANEL_VERSION = "2.27.3";
+const GITHUB_PANEL_VERSION = "2.27.4-dev.1";
 // No Activity tab since 2.3.0: the Repositories tab shows the same; /github-config/activity opens Repositories.
 // Your own first (repositories, issues, pull requests), then the followed repositories of other accounts and theirs
 const GITHUB_PANEL_TABS = ["owned", "myissues", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
@@ -2273,7 +2273,13 @@ class GitHubPanel extends HTMLElement {
     this._ownedUnsub = this._hass.connection
       .subscribeMessage(
         (owned) => {
-          if (!owned || (owned.error && this._owned?.repositories?.length)) return;
+          if (!owned) return;
+          // A background OAuth snapshot never replaces the merged, on-demand private list.
+          if (owned.pat_enabled || this._owned?.pat_enabled) {
+            if (!this._ownedBusy && this._owned) this._loadOwned();
+            return;
+          }
+          if (owned.error && this._owned?.repositories?.length) return;
           this._owned = owned;
           this._renderOwned();
           // The background fetch refreshed To handle too: read it from the cache
@@ -3140,10 +3146,23 @@ class GitHubPanelOwned {
     this._renderOwned();
     try {
       const result = await this._hass.callWS({ type: "github_card/owned", refresh });
-      if (result.error) throw result.error;
+      if (result.error && !result.pat_enabled && !this._owned?.pat_enabled) throw result.error;
+      // Private results are never retained across refreshes or a credential change.
+      if (result.pat_enabled || this._owned?.pat_enabled) {
+        for (const row of this._owned?.repositories || []) {
+          if (row.pat_only) this._repoItems.delete(row.name);
+        }
+      }
       this._owned = result;
+      if (result.repositories?.some((row) => row.pat_only && row.name === this._ownedOpen)) {
+        this._loadRepoItems(this._ownedOpen, true);
+      }
     } catch (err) {
-      this._owned = { repositories: this._owned?.repositories ?? [], error: this._errorText(err) };
+      const rows = this._owned?.repositories || [];
+      for (const row of rows) {
+        if (row.pat_only) this._repoItems.delete(row.name);
+      }
+      this._owned = { repositories: rows.filter((row) => !row.pat_only), error: this._errorText(err) };
     }
     this._ownedBusy = false;
     this._renderOwned();
@@ -3240,7 +3259,15 @@ class GitHubPanelOwned {
     this._repoItems.set(repo, { busy: true, seq });
     let data;
     try {
-      data = await this._hass.callWS({ type: "github_card/repo_items", repo, refresh });
+      const pat = Boolean(this._owned?.repositories?.find((row) => row.name === repo)?.pat_only);
+      data = await this._hass.callWS({ type: "github_card/repo_items", repo, refresh, ...(pat ? { pat: true } : {}) });
+      if (pat && !data.error && this._repoItems.get(repo)?.seq === seq) {
+        const row = this._owned?.repositories?.find((r) => r.name === repo && r.pat_only);
+        const totals = data.totals?.[Object.keys(data.totals || {})[0]];
+        if (row && totals) {
+          row.stats = { ...row.stats, issues_count: totals.issues, pulls_count: totals.pulls };
+        }
+      }
     } catch (err) {
       data = { error: this._errorText(err) };
     }
@@ -3270,7 +3297,7 @@ class GitHubPanelOwned {
       return `<div class="row confirm"><div class="note">${esc(this._t("confirm_unfollow", { repo: r.name }))}</div>
           <div class="b"><button class="act quiet" data-action="owned-cancel">${esc(this._t("cancel"))}</button>
           <button class="act bad" data-action="owned-unfollow-confirmed" data-repo="${esc(r.name)}"${disabled}>${esc(this._t("unfollow"))}</button></div></div>`;
-    const follow = followed
+    const follow = r.pat_only ? "" : followed
       ? `<button class="act quiet" data-action="owned-unfollow" data-repo="${esc(r.name)}"${disabled}>${esc(this._t("unfollow"))}</button>`
       : `<button class="act" data-action="owned-follow" data-repo="${esc(r.name)}"${disabled}>${githubPanelIcon("plus")}${esc(this._t("follow"))}</button>`;
     return `<div class="row${open ? " open" : ""}${r.archived ? " dim" : ""}" data-owned="${esc(r.name)}" data-text="${esc(`${r.name} ${r.description || ""}`.toLowerCase())}">
@@ -3339,7 +3366,8 @@ class GitHubPanelOwned {
       const values = all.map((r) => this._ownedValue(r, key)).filter((v) => typeof v === "number");
       return values.length ? values.reduce((a, b) => a + b, 0) : null;
     };
-    const notes = this._owned.error ? `<div class="note bad" role="status">${esc(this._t("items_error", { error: this._owned.error }))}</div>` : "";
+    const errors = [...new Set([this._owned.error, this._owned.oauth_error, this._owned.pat_error && `PAT: ${this._owned.pat_error}`].filter(Boolean))];
+    const notes = errors.map((error) => `<div class="note bad" role="status">${esc(this._t("items_error", { error }))}</div>`).join("");
     const sub = [this._owned.login ? `github.com/${this._owned.login}` : "", this._fetchedLine(this._owned)].filter(Boolean).join(" · ");
     const sorts = GITHUB_PANEL_OWNED_SORTS.map(
       (v) => `<button data-owned-sort="${v}" aria-pressed="${v === this._ownedSort}">${esc(this._t(`sort_${v}`))}</button>`,
