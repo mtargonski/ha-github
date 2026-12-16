@@ -7,7 +7,7 @@
       },
       "reconfigure": {
         "title": "Uwierzytelnianie GitHub",
-        "description": "Puste pola tokenów zachowują zapisane wartości. Zaznacz odpowiednią opcję, aby usunąć token. Projects: osobny Classic PAT z read:project oraz numer projektu z adresu GitHub. Numer 0 oznacza brak konfiguracji.",
+        "description": "Puste pola tokenów zachowują zapisane wartości. Projects: Classic PAT z read:project (lub project). Dodatkowe uprawnienia są akceptowane; repo może być potrzebne do identyfikacji prywatnych zgłoszeń i daje szeroki dostęp. Integracja odczytuje Projects bez zapisu. Podaj numer projektu z adresu GitHub.",
         "data": {
           "personal_access_token": "Token dostępu osobistego",
           "remove_pat": "Usuń token repozytoriów",
@@ -29,7 +29,7 @@
       "project_account_mismatch": "Tokeny muszą należeć do tego samego konta.",
       "project_token_type": "Wymagany Classic PAT (ghp_).",
       "project_access": "Brak dostępu do projektu. Sprawdź numer i read:project.",
-      "project_scope": "Użyj tokena wyłącznie z read:project, bez dodatkowych uprawnień."
+      "project_scope": "Token musi mieć uprawnienie read:project lub project."
     }
   },
   "services": {
