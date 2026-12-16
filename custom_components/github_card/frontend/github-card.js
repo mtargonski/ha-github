@@ -112,7 +112,7 @@ function pickerDefine(tag, Card, options) {
  * entity registry (platform "github", translation key, device), whatever the language.
  */
 
-const VERSION = "2.27.4-dev.9";
+const VERSION = "2.27.4-dev.10";
 
 // Material Design Icons paths.
 // The width of an element's whole text in its own font, in fractional pixels (scrollWidth is rounded).
