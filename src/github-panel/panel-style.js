@@ -216,6 +216,31 @@ export const GITHUB_PANEL_STYLE = `
        counters as small pills, pill buttons, the project's purple as accent ── */
     :host { --gh-sec:color-mix(in srgb, var(--primary-text-color) 6%, var(--card-background-color, #fff)); --gh-ink:color-mix(in srgb, var(--gh-accent) 70%, var(--primary-text-color)); }
     main { max-width:1180px; }
+    main.projects-wide { max-width:none; width:100%; min-width:0; }
+    #projects { min-width:0; }
+    .pb-header { margin-bottom:16px; }
+    .pb-title { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+    .pb-title h2 { margin:0; font-size:20px; }
+    .pb-filters { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin:16px 0; }
+    .pb-filter { display:grid; gap:4px; min-width:110px; flex:1; font-size:12px; }
+    .pb-filter input,.pb-filter select { box-sizing:border-box; width:100%; min-width:0; font:inherit; font-size:14px; color:var(--primary-text-color); background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px; }
+    .pb-modes { display:flex; gap:8px; }
+    .pb-modes [aria-pressed=true] { border-color:var(--gh-accent); color:var(--gh-accent); font-weight:600; }
+    .pb-board { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(240px,1fr); gap:12px; overflow-x:auto; padding-bottom:12px; align-items:start; }
+    .pb-lane { background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:10px; min-width:0; }
+    .pb-lane h3 { margin:0 0 12px; display:flex; gap:8px; align-items:center; font-size:15px; }
+    .pb-lane h3 span { color:var(--secondary-text-color); font-weight:400; }
+    .pb-item { display:grid; gap:6px; background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:11px; margin:0 0 8px; text-decoration:none; color:var(--primary-text-color); overflow-wrap:anywhere; }
+    .pb-item:hover { border-color:var(--gh-accent); }
+    .pb-item small,.pb-table small { display:block; font-size:11px; color:var(--secondary-text-color); }
+    .pb-tags { display:flex; flex-wrap:wrap; gap:4px; }
+    .pb-tag { font-size:11px; padding:2px 6px; border:1px solid var(--divider-color); border-radius:10px; overflow-wrap:anywhere; }
+    .pb-table { overflow-x:auto; }
+    .pb-table table { width:100%; border-collapse:collapse; text-align:left; font-size:13px; }
+    .pb-table th,.pb-table td { padding:10px; border-bottom:1px solid var(--divider-color); vertical-align:top; }
+    .pb-table td:first-child { min-width:200px; }
+    .pb-table a { color:var(--primary-text-color); font-weight:600; }
+    .pb-table th { color:var(--secondary-text-color); white-space:nowrap; }
     section > div { display:flex; flex-direction:column; gap:12px; }
     .card { background:var(--ha-card-background, var(--card-background-color, #fff)); border-radius:var(--ha-card-border-radius, 12px); overflow:hidden;
             border:var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127,127,127,.2))); box-shadow:var(--ha-card-box-shadow, none); }
