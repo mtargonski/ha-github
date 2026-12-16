@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.5 - 2026-12-16
+
+### Fork preview
+- Follow GitHub project status/priority option order, collapsible status groups, search and status/priority/area filters, optional compact rows and priority sorting. Show optional Iteration, Target date and Package fields. Hide successful diagnostic count by default, preserve errors and redaction warnings.
+
 ## 2.27.4-dev.4.1 - 2026-12-16
 
 ### Fork preview
