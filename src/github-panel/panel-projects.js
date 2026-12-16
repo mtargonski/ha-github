@@ -63,8 +63,22 @@ class GitHubPanelProjects {
       this._projectBoard = { configured: true, error: "cannot_connect", issues: [] };
     }
     this._projectBoardBusy = false;
+    if (this._projectBoard?.error === "account_changed") {
+      this._clearProjectBoard();
+      return;
+    }
+    if (!this._projectBoard?.configured || this._projectBoard?.error === "no_pat") {
+      this._projectCatalog = null;
+      this._projectBoardNumber = null;
+      this._projectBoardFilters = {};
+      this._renderProjectBoard();
+      return;
+    }
+    if (this._projectBoard?.error || refreshCatalog || (this._projectCatalog?.owner && this._projectBoard.owner && this._projectCatalog.owner !== this._projectBoard.owner)) {
+      this._projectCatalog = null;
+    }
     this._renderProjectBoard();
-    if (!this._projectBoard?.configured || (this._projectCatalog && !refreshCatalog)) return;
+    if (this._projectCatalog) return;
     let catalog;
     try {
       catalog = await this._hass.callWS({ type: "github_card/project_catalog" });

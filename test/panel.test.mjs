@@ -1101,13 +1101,28 @@ test("project catalog failure preserves the authorized default board and discard
   assert.match(host.innerHTML, /issues\/1/);
   p._projectCatalog = null;
   let resolve;
-  p._hass.callWS = (msg) => msg.type === "github_card/project_board" ? Promise.resolve(board) : new Promise((done) => { resolve = done; });
+  let started;
+  const catalogStarted = new Promise((done) => { started = done; });
+  p._hass.callWS = (msg) => msg.type === "github_card/project_board" ? Promise.resolve(board) : new Promise((done) => { resolve = done; started(); });
   const pending = p._loadProjectBoard();
-  await Promise.resolve();
+  await catalogStarted;
   p._tab = "owned";
   p._clearProjectBoard();
   resolve({ projects: [{ number: 1, title: "Private project" }] });
   await pending;
   assert.equal(p._projectCatalog, null);
   assert.doesNotMatch(host.innerHTML, /Private project/);
+});
+
+test("project catalog clears when the board reports changed credentials", async () => {
+  const p = panel();
+  p._hass.user = { is_admin: true };
+  p._tab = "projects";
+  p._projectCatalog = { projects: [{ number: 2, title: "Previous private project" }] };
+  p._projectBoardNumber = 2;
+  p._hass.callWS = async () => ({ configured: true, error: "account_changed", issues: [] });
+  await p._loadProjectBoard();
+  assert.equal(p._projectCatalog, null);
+  assert.equal(p._projectBoardNumber, null);
+  assert.equal(p._projectBoard, null);
 });

@@ -4,6 +4,11 @@ on:
     branches: [feature/projects-multi-dev8a]
     paths:
       - '.github/workflows/dev8a-installable.yml'
+      - 'src/**'
+      - 'test/**'
+      - 'tests/**'
+      - 'custom_components/**/*.py'
+      - 'package*.json'
   workflow_dispatch:
 permissions:
   contents: write
