@@ -37,7 +37,29 @@ function normalizeBoardPreferences(value={}) {
     issue_board_order:normalizeLaneOrder(value.issue_board_order).join(","),
     issue_board_hide_empty:value.issue_board_hide_empty===true,
     issue_board_show_labels:value.issue_board_show_labels!==false,
+    issue_board_density:["compact","comfortable","wide"].includes(value.issue_board_density)?value.issue_board_density:"comfortable",
+    issue_board_refresh:[0,5,10,15].includes(value.issue_board_refresh)?value.issue_board_refresh:0,
   };
+}
+
+function friendlyLane(value) {
+  const name=String(value??"").replace(/[-_]+/g," ").trim();
+  return name ? name[0].toLocaleUpperCase()+name.slice(1) : "";
+}
+function safeLabelColor(value) {
+  return typeof value==="string" && /^[0-9a-f]{6}$/i.test(value) ? "#"+value.toLowerCase() : "";
+}
+function moveLane(values, source, target) {
+  const order=normalizeLaneOrder(values);
+  const from=order.indexOf(String(source).toLowerCase()), to=order.indexOf(String(target).toLowerCase());
+  if(from<0 || to<0 || from===to)return order;
+  order.splice(from,1);order.splice(to,0,String(source).toLowerCase());
+  return order;
+}
+function uniqueLaneColor(labels,prefix,value) {
+  const name=(prefix+":"+value).toLowerCase();
+  const colors=[...new Set(labels.filter(l=>String(l?.name||"").toLowerCase()===name).map(l=>safeLabelColor(l.color)).filter(Boolean))];
+  return colors.length===1?colors[0]:"";
 }
 
 // Safe, shared table column configuration. Only column names/prefixes are preferences.
@@ -154,7 +176,7 @@ function pickerDefine(tag, Card, options) {
  * entity registry (platform "github", translation key, device), whatever the language.
  */
 
-const VERSION = "2.27.4-dev.11";
+const VERSION = "2.27.4-dev.12";
 
 // Material Design Icons paths.
 // The width of an element's whole text in its own font, in fractional pixels (scrollWidth is rounded).
@@ -2025,7 +2047,7 @@ class GitHubIssuesCard extends HTMLElement {
     const allRows = admin ? this._rows : [];
     const prefix = config.status_prefix;
     const groupOrder = config.status_order.length ? config.status_order : prefix === "status" ? statusOrder : [];
-    const groupName = value => value === "__label_conflict__" ? s.conflict : value || s.unassigned;
+    const groupName = value => value === "__label_conflict__" ? s.conflict : value ? friendlyLane(value) : s.unassigned;
     // On successful refresh drop filters whose values are no longer available.
     if (admin && this._loaded && !this._busy && !this._error) {
       for (const key of ["status", "priority", "area", "label"]) {
@@ -2069,7 +2091,7 @@ class GitHubIssuesCard extends HTMLElement {
         const url = "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
         return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${config.repository ? "" : esc(row.repo) + " "}#${row.number}</small>`;
       }
-      if (key === "labels") return `<div class="labels">${issueLabels(row).map(label => `<span class="label">${esc(label)}</span>`).join("")}</div>`;
+      if (key === "labels") return `<div class="labels">${(Array.isArray(row.labels)?row.labels:[]).filter(label=>label?.name).map(label => `<span class="label" style="--label-color:${safeLabelColor(label.color)||"var(--divider-color)"}">${esc(label.name)}</span>`).join("")}</div>`;
       const value = issueColumnText(row, key, prefix, s.conflict);
       return esc(key === "state" ? (value === "CLOSED" ? s.closed : s.open) : value || (key === "status" ? s.unassigned : "—"));
     };
@@ -2085,7 +2107,8 @@ class GitHubIssuesCard extends HTMLElement {
       .map((key, index) => {
         const group = groups.get(key);
         const open = this._collapsed.has(key) ? !this._collapsed.get(key) : !config.collapse_groups;
-        return `<details data-group="${index}"${open ? " open" : ""}><summary class="group">${esc(groupName(key))} <span>${group.length}</span></summary>${renderRows(group)}</details>`;
+        const color=uniqueLaneColor(allRows.flatMap(row=>Array.isArray(row.labels)?row.labels:[]),prefix,key);
+        return `<details data-group="${index}"${open ? " open" : ""}><summary class="group"${color?` style="--group-color:${color}"`:""}>${esc(groupName(key))} <span>${group.length}</span></summary>${renderRows(group)}</details>`;
       }).join("") : renderRows(rows);
     const switchHtml = admin && config.show_view_switch ? `<div class="view-switch">${[["auto",s.auto],["list",s.vertical],["compact",s.compactView],["table",s.table]].map(([key,name]) => `<button data-view-mode="${key}" aria-pressed="${selectedMode === key}">${esc(name)}</button>`).join("")}</div>` : "";
     this.shadowRoot.innerHTML = `<style>
@@ -2100,7 +2123,7 @@ class GitHubIssuesCard extends HTMLElement {
       .labels{display:flex;gap:5px;flex-wrap:wrap}.label{border:1px solid var(--label-color);border-radius:12px;padding:1px 6px;font-size:11px}
       .group-field{font-size:11px;background:var(--secondary-background-color);border-radius:8px;padding:3px 7px}.group{font-size:14px;margin:14px 0 6px}.group span{color:var(--secondary-text-color);font-weight:400}
       .filters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}.filter{display:grid;gap:3px;flex:1;min-width:100px;font-size:11px;color:var(--secondary-text-color)}.search{flex-basis:100%}.filter input,.filter select{box-sizing:border-box;min-width:0;width:100%;border:1px solid var(--divider-color);border-radius:8px;padding:8px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;font-size:13px}.clear{font-size:12px}.group{cursor:pointer;padding:7px 0}.compact{padding:6px 0;gap:6px}.compact .body{gap:2px}.compact strong{font-size:13px}
-      .view-switch{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.view-switch button{font-size:12px;border:1px solid var(--divider-color);border-radius:8px}.view-switch button[aria-pressed=true]{border-color:var(--primary-color);color:var(--primary-color);font-weight:600}.table-wrap{overflow-x:auto;max-width:100%}table{width:100%;min-width:var(--issue-table-min,300px);table-layout:fixed;border-collapse:collapse;text-align:left;font-size:13px}th,td{padding:8px;border-bottom:1px solid var(--divider-color);vertical-align:top}th{white-space:nowrap;color:var(--secondary-text-color);font-size:12px}td{overflow-wrap:anywhere}td a{color:var(--primary-text-color);font-weight:600;text-decoration:none}td small{display:block}.table-wrap .label{border-color:var(--divider-color)}
+      .view-switch{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.view-switch button{font-size:12px;border:1px solid var(--divider-color);border-radius:8px}.view-switch button[aria-pressed=true]{border-color:var(--primary-color);color:var(--primary-color);font-weight:600}.table-wrap{overflow-x:auto;max-width:100%}table{width:100%;min-width:var(--issue-table-min,300px);table-layout:fixed;border-collapse:collapse;text-align:left;font-size:13px}th,td{padding:8px;border-bottom:1px solid var(--divider-color);vertical-align:top}th{white-space:nowrap;color:var(--secondary-text-color);font-size:12px}td{overflow-wrap:anywhere}td a{color:var(--primary-text-color);font-weight:600;text-decoration:none}td small{display:block}.table-wrap .label{border-color:var(--label-color,var(--divider-color))}.group{border-inline-start:3px solid var(--group-color,var(--divider-color));padding-inline-start:6px}
       .note{padding:8px 0}.foot{padding-top:10px;display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
       button:focus-visible,.issue:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
     </style><ha-card><header><ha-icon icon="mdi:github"></ha-icon><h2>${title}</h2>${count}${admin ? `<button data-refresh aria-label="${esc(s.refresh)}" title="${esc(s.refresh)}"${this._busy ? " disabled" : ""}><ha-icon icon="mdi:refresh"></ha-icon></button>` : ""}</header>

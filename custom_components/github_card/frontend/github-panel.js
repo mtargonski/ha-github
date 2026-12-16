@@ -37,7 +37,29 @@ function normalizeBoardPreferences(value={}) {
     issue_board_order:normalizeLaneOrder(value.issue_board_order).join(","),
     issue_board_hide_empty:value.issue_board_hide_empty===true,
     issue_board_show_labels:value.issue_board_show_labels!==false,
+    issue_board_density:["compact","comfortable","wide"].includes(value.issue_board_density)?value.issue_board_density:"comfortable",
+    issue_board_refresh:[0,5,10,15].includes(value.issue_board_refresh)?value.issue_board_refresh:0,
   };
+}
+
+function friendlyLane(value) {
+  const name=String(value??"").replace(/[-_]+/g," ").trim();
+  return name ? name[0].toLocaleUpperCase()+name.slice(1) : "";
+}
+function safeLabelColor(value) {
+  return typeof value==="string" && /^[0-9a-f]{6}$/i.test(value) ? "#"+value.toLowerCase() : "";
+}
+function moveLane(values, source, target) {
+  const order=normalizeLaneOrder(values);
+  const from=order.indexOf(String(source).toLowerCase()), to=order.indexOf(String(target).toLowerCase());
+  if(from<0 || to<0 || from===to)return order;
+  order.splice(from,1);order.splice(to,0,String(source).toLowerCase());
+  return order;
+}
+function uniqueLaneColor(labels,prefix,value) {
+  const name=(prefix+":"+value).toLowerCase();
+  const colors=[...new Set(labels.filter(l=>String(l?.name||"").toLowerCase()===name).map(l=>safeLabelColor(l.color)).filter(Boolean))];
+  return colors.length===1?colors[0]:"";
 }
 
 // Safe, shared table column configuration. Only column names/prefixes are preferences.
@@ -105,7 +127,7 @@ function issueColumnTitle(key, copy) {
  *   notifications, and the title bar hidden (the tabs and the menu button stay).
  */
 
-const GITHUB_PANEL_VERSION = "2.27.4-dev.11";
+const GITHUB_PANEL_VERSION = "2.27.4-dev.12";
 // No Activity tab since 2.3.0: the Repositories tab shows the same; /github-config/activity opens Repositories.
 // Your own first (repositories, issues, pull requests), then the followed repositories of other accounts and theirs
 const GITHUB_PANEL_TABS = ["owned", "myissues", "issuesboard", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
@@ -1974,6 +1996,40 @@ const GITHUB_PANEL_STYLE = `
     .pb-table td { overflow-wrap:anywhere; }
     .pb-table a { color:var(--primary-text-color); font-weight:600; }
     .pb-table th { color:var(--secondary-text-color); white-space:nowrap; }
+    /* dev.12: leave vertical space for the actual issues, not the controls. */
+    .pb-header-v12 { padding:12px 16px; }
+    .pb-header-v12 .pb-filters { margin:8px 0; gap:8px; }
+    .pb-header-v12 .pb-primary .pb-filter:first-child { flex:2; min-width:180px; }
+    .pb-header-v12 .pb-filter input,.pb-header-v12 .pb-filter select { padding:6px 8px; min-height:34px; }
+    .pb-count { border-radius:12px; background:var(--secondary-background-color); padding:3px 8px; font-variant-numeric:tabular-nums; }
+    .pb-last { color:var(--secondary-text-color); font-size:11px; }
+    .pb-toolbar,.pb-quick { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+    .pb-toolbar { justify-content:space-between; margin:8px 0; }
+    .pb-quick [aria-pressed=true] { border-color:var(--gh-accent); color:var(--primary-text-color); background:var(--secondary-background-color); }
+    .pb-advanced,.pb-header-v12 .pb-preferences { margin-top:8px; padding-top:7px; border-top:1px solid var(--divider-color); }
+    .pb-advanced summary { cursor:pointer; font-weight:600; }
+    .pb-board { --lane-width:248px; --tile-pad:10px; grid-auto-columns:minmax(var(--lane-width),1fr); gap:10px; }
+    .pb-density-compact { --lane-width:205px; --tile-pad:7px; gap:8px; }
+    .pb-density-wide { --lane-width:315px; --tile-pad:14px; }
+    .pb-board .pb-lane { border-top:3px solid var(--lane-color,var(--divider-color)); background:var(--secondary-background-color); padding:8px; }
+    .pb-lane h3 { margin:0 0 8px; min-height:26px; flex-wrap:wrap; gap:5px; }
+    .pb-lane h3[draggable=true] { cursor:grab; }
+    .pb-lane h3 .grow { flex:1; }
+    .pb-arrow { background:transparent; color:var(--primary-text-color); border:1px solid var(--divider-color); border-radius:5px; min-width:26px; min-height:26px; font-size:17px; cursor:pointer; }
+    .pb-arrow:disabled { opacity:.35; cursor:default; }
+    .pb-arrow:focus-visible { outline:2px solid var(--primary-color); outline-offset:2px; }
+    .pb-board .pb-item { padding:var(--tile-pad); gap:5px; margin-bottom:6px; line-height:1.35; }
+    .pb-board .pb-item strong { font-size:13px; font-weight:600; }
+    .pb-board .pb-tags:empty { display:none; }
+    .pb-tag,.pb-priority { border-left:3px solid var(--label-color,var(--divider-color)); }
+    .pb-priority { justify-self:start; border-radius:4px; background:var(--secondary-background-color); padding:2px 6px; font-size:11px; }
+    @media (max-width:600px) {
+      .pb-header-v12 { padding:10px; }
+      .pb-header-v12 .pb-primary .pb-filter:first-child { flex-basis:100%; }
+      .pb-board { grid-auto-columns:minmax(210px,82vw); }
+      .pb-density-compact { grid-auto-columns:minmax(180px,68vw); }
+      .pb-arrow { min-width:32px; min-height:32px; }
+    }
     section > div { display:flex; flex-direction:column; gap:12px; }
     .card { background:var(--ha-card-background, var(--card-background-color, #fff)); border-radius:var(--ha-card-border-radius, 12px); overflow:hidden;
             border:var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127,127,127,.2))); box-shadow:var(--ha-card-box-shadow, none); }
@@ -4039,6 +4095,22 @@ class GitHubPanelIssuesBoard {
     this._renderIssueBoard();
   }
 
+  _moveBoardLane(source,target) {
+    const order=moveLane(this._boardLaneOrder || [],source,target);
+    if(order.length) this._setBoardPreference("issue_board_order",order.join(","));
+  }
+
+  _scheduleBoardRefresh() {
+    clearTimeout(this._boardRefreshTimer);
+    const minutes=this._boardPreferences().issue_board_refresh;
+    if (!minutes || !this.isConnected || this._tab!=="issuesboard" || this._hass?.user?.is_admin!==true) return;
+    this._boardRefreshTimer=setTimeout(()=>{
+      const active=this.shadowRoot?.activeElement;
+      if(typeof document!=="undefined" && document.visibilityState==="visible" && !this._issueBoardBusy && !this._boardPrefsBusy && !this._boardDrag && !active?.matches?.("input,select,textarea,button")) this._loadIssueBoard(false,true);
+      else this._scheduleBoardRefresh();
+    },minutes*60000);
+  }
+
   async _saveBoardPrefix(value) {
     if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard") return;
     const prefix = normalizePrefix(value);
@@ -4080,6 +4152,10 @@ class GitHubPanelIssuesBoard {
   }
 
   _clearIssueBoard() {
+    clearTimeout(this._boardRefreshTimer);
+    this._boardDrag = null;
+    this._boardLastRefresh = null;
+    this._boardAdvancedOpen = false;
     this._issueBoardSeq = (this._issueBoardSeq || 0) + 1;
     this._issueBoard = null;
     this._issueBoardBusy = false;
@@ -4091,14 +4167,13 @@ class GitHubPanelIssuesBoard {
     this._renderIssueBoard();
   }
 
-  async _loadIssueBoard(refresh = false) {
+  async _loadIssueBoard(refresh = false, background = false) {
     if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard") return;
     const seq = (this._issueBoardSeq = (this._issueBoardSeq || 0) + 1);
     const requestedState = this._boardPreferences().issue_board_state;
     this._boardRequestedState = requestedState;
     this._issueBoardBusy = true;
-    this._issueBoard = null;
-    this._renderIssueBoard();
+    if (!background) { this._issueBoard = null; this._renderIssueBoard(); }
     try {
       const result = await this._hass.callWS({ type: "github_card/dashboard_issues", repository: this._issueBoardRepo || "", refresh, include_catalog: true, board_state: requestedState });
       if (seq !== this._issueBoardSeq || this._tab !== "issuesboard" || this._hass?.user?.is_admin !== true) return;
@@ -4108,6 +4183,7 @@ class GitHubPanelIssuesBoard {
       this._issueBoard = { error: "cannot_connect", issues: [] };
     }
     this._issueBoardBusy = false;
+    if (!this._issueBoard?.error) this._boardLastRefresh = Date.now();
     this._renderIssueBoard();
   }
 
@@ -4119,10 +4195,11 @@ class GitHubPanelIssuesBoard {
     const data = this._issueBoard;
     const admin = this._hass?.user?.is_admin === true;
     if (!admin) { host.innerHTML = `<div class="card cbody">${esc(s.denied)}</div>`; return; }
-    if (this._issueBoardBusy || !data) { host.innerHTML = `<div class="card cbody">${esc(this._t("loading"))}</div>`; return; }
+    if (!data) { host.innerHTML = `<div class="card cbody">${esc(this._t("loading"))}</div>`; return; }
     const filters = this._issueBoardFilters ||= {};
     const prefix = normalizePrefix(this._boardPrefix ?? this._settings?.issue_board_prefix);
-    const groupName = value => value === "__label_conflict__" ? s.conflict : value || s.unassigned;
+    const groupName = value => value === "__label_conflict__" ? s.conflict : value ? friendlyLane(value) : s.unassigned;
+    const scrollLeft=host.querySelector?.(".pb-board")?.scrollLeft || 0;
     const all = (!data.error && Array.isArray(data.issues) ? data.issues : []).filter((row) => row && (!row.state || ["OPEN","CLOSED"].includes(row.state)) && boardIssueName.test(row.repo || "") && Number.isSafeInteger(row.number) && row.number > 0);
     const prefs = this._boardPreferences();
     const mode = prefs.issue_board_mode;
@@ -4135,6 +4212,8 @@ class GitHubPanelIssuesBoard {
     const state = prefs.issue_board_state;
     const columns = visibleIssueColumns(normalizeIssueColumns(this._boardColumns ?? this._settings?.issue_board_columns, ISSUE_BOARD_COLUMNS), all, prefix, true, prefs.issue_board_show_labels);
     const catalogLabels = Object.entries(data.error ? {} : data.label_catalog || {}).filter(([repo]) => !filters.repo || filters.repo === repo).flatMap(([, labels]) => Array.isArray(labels) ? labels : []);
+    const colorLabels=[...catalogLabels,...all.flatMap(row=>Array.isArray(row.labels)?row.labels:[])];
+    const colorFor=value=>uniqueLaneColor(colorLabels,prefix,value);
     const catalogGroups = catalogLabels.map(label => labelGroup({labels:[label]}, prefix)).filter(Boolean);
     const choices = {
       repo: issueBoardOrder(all.map((row) => row.repo)),
@@ -4144,48 +4223,61 @@ class GitHubPanelIssuesBoard {
       label: issueBoardOrder(all.flatMap(boardLabels)),
     };
     if (!data.error) for (const key of Object.keys(choices)) {
-      if (filters[key] && !choices[key].includes(filters[key])) delete filters[key];
+      if (filters[key] && !choices[key].includes(filters[key])) choices[key].push(filters[key]);
     }
     const rows = sortIssues(issueBoardFilter(all, filters, prefix), prefs.issue_board_sort, row=>boardValue(row,"priority"));
     const dropdown = (key, title, values) => `<label class="pb-filter"><span>${esc(title)}</span><select data-pb-filter="${key}"><option value="">${esc(s.all)}</option>${values.map(([value, name]) => `<option value="${esc(value)}"${filters[key] === value ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
     const option = (key, title) => dropdown(key, title, choices[key].map((value) => [value, key === "status" ? groupName(value) : value]));
     const sortChoices = [["updated",s.updated],["created",tr("Created","Utworzenie")],["priority",s.priority],["title",tr("Title","Tytuł")]];
+    const densityChoices=[["compact",tr("Compact","Kompaktowa")],["comfortable",tr("Comfortable","Standardowa")],["wide",tr("Wide","Szeroka")]];
     const preferences = `<details class="pb-preferences"${this._boardPrefsOpen?" open":""}><summary>${esc(tr("View preferences","Ustawienia widoku"))}</summary>
       <div class="pb-filters"><label class="pb-filter"><span>${esc(tr("Lane order (comma-separated values; blank = default)","Kolejność kolumn (wartości po przecinku; puste = domyślna)"))}</span><input data-pb-pref="issue_board_order" maxlength="500" value="${esc(prefs.issue_board_order)}" placeholder="${esc(prefix==="status"?defaultStatusOrder.join(","):"")}"></label>
-      <label class="pb-filter"><span>${esc(tr("Sort issues","Sortuj zgłoszenia"))}</span><select data-pb-pref="issue_board_sort">${sortChoices.map(([key,title])=>`<option value="${key}"${prefs.issue_board_sort===key?" selected":""}>${esc(title)}</option>`).join("")}</select></label></div>
+      <label class="pb-filter"><span>${esc(tr("Sort issues","Sortuj zgłoszenia"))}</span><select data-pb-pref="issue_board_sort">${sortChoices.map(([key,title])=>`<option value="${key}"${prefs.issue_board_sort===key?" selected":""}>${esc(title)}</option>`).join("")}</select></label><label class="pb-filter"><span>${esc(tr("Card density","Gęstość kart"))}</span><select data-pb-pref="issue_board_density">${densityChoices.map(([key,title])=>`<option value="${key}"${prefs.issue_board_density===key?" selected":""}>${esc(title)}</option>`).join("")}</select></label><label class="pb-filter"><span>${esc(tr("Auto refresh","Automatyczne odświeżanie"))}</span><select data-pb-pref="issue_board_refresh">${[0,5,10,15].map(n=>`<option value="${n}"${prefs.issue_board_refresh===n?" selected":""}>${n?`${n} min`:esc(tr("Off","Wyłączone"))}</option>`).join("")}</select></label></div>
       <div class="pb-pref-actions"><label><input type="checkbox" data-pb-pref="issue_board_hide_empty"${prefs.issue_board_hide_empty?" checked":""}> ${esc(tr("Hide empty lanes","Ukryj puste kolumny"))}</label><label><input type="checkbox" data-pb-pref="issue_board_show_labels"${prefs.issue_board_show_labels?" checked":""}> ${esc(tr("Show labels","Pokaż etykiety"))}</label>
       <button class="act quiet" data-pb-save-defaults${this._boardPrefsBusy?" disabled":""}>${esc(tr("Save as default","Zapisz jako domyślne"))}</button></div>
-      <small>${esc(tr("Saves layout, issue state, lane order, sorting and label visibility for all administrators. Repository and filters are not saved.","Zapisuje układ, stan zgłoszeń, kolejność kolumn, sortowanie i widoczność etykiet dla administratorów. Repozytorium i filtry nie są zapisywane."))}</small>
+      <small>${esc(tr("Saves layout, issue state, lane order, sorting, density, refresh and label visibility for all administrators. Repository and filters are not saved.","Zapisuje układ, stan zgłoszeń, kolejność kolumn, sortowanie, gęstość, odświeżanie i widoczność etykiet dla administratorów. Repozytorium i filtry nie są zapisywane."))}</small>
       ${this._boardPrefsResult?`<p role="status">${esc(this._boardPrefsResult==="saved"?tr("Preferences saved","Zapisano ustawienia"):tr("Could not save preferences","Nie zapisano ustawień"))}</p>`:""}</details>`;
-    const header = `<div class="card cbody pb-header"><div class="pb-title"><h2>${esc(s.title)}</h2><span>${rows.length}/${Math.max(all.length, Number(data.total) || 0)}</span><span class="grow"></span>
-      <button class="act quiet" data-pb-refresh>${githubPanelIcon("refresh")}${esc(s.refresh)}</button></div>
-      <div class="pb-filters"><label class="pb-filter"><span>${esc(s.scope)}</span><select data-pb-scope><option value="">${esc(s.all)}</option>${availableRepos.map(repo => `<option value="${esc(repo)}"${scope === repo ? " selected" : ""}>${esc(repo)}</option>`).join("")}</select></label><label class="pb-filter"><span>${esc(s.state)}</span><select data-pb-state>${[["ALL",s.all],["OPEN",s.open],["CLOSED",s.closed]].map(([key,title]) => `<option value="${key}"${state===key?" selected":""}>${esc(title)}</option>`).join("")}</select></label></div>
-      ${!data.error ? `<div class="pb-filters"><label class="pb-filter"><span>${esc(s.search)}</span><input type="search" data-pb-filter="search" value="${esc(filters.search || "")}"></label>
-      <label class="pb-filter"><span>${esc(s.prefix)}</span><input data-pb-prefix value="${esc(prefix)}" maxlength="40"></label>${option("status", s.status)}${option("priority", s.priority)}${option("area", s.area)}${option("label", s.label)}
-      <button class="act quiet" data-pb-clear>${esc(s.clear)}</button></div>
-      <div class="pb-modes"><button class="act quiet" data-pb-mode="board" aria-pressed="${mode === "board"}">${esc(s.board)}</button><button class="act quiet" data-pb-mode="table" aria-pressed="${mode === "table"}">${esc(s.table)}</button><button class="act quiet" data-pb-mode="list" aria-pressed="${mode === "list"}">${esc(s.list)}</button></div>${mode === "table" ? `<label class="pb-filter"><span>${esc(s.columns)} · ${esc(s.columnHelp)}</span><input data-pb-columns maxlength="500" value="${esc(normalizeIssueColumns(this._boardColumns ?? this._settings?.issue_board_columns, ISSUE_BOARD_COLUMNS).join(","))}"></label>` : ""}` : ""}
-      ${!data.error ? preferences : ""}${this._boardPrefixError ? `<p role="status" class="note">${esc(s.saveError)}</p>` : ""}${data.warning || data.truncated || data.catalog_limited || Number(data.total) > all.length ? `<p class="note">${esc(s.limited)}</p>` : ""}</div>`;
+    const filterCount=Object.entries(filters).filter(([key,value])=>key!=="search"&&value).length;
+    const modes=`<div class="pb-modes" role="group" aria-label="${esc(tr("View","Widok"))}">${[["board",s.board],["table",s.table],["list",s.list]].map(([key,title])=>`<button class="act quiet" data-pb-mode="${key}" aria-pressed="${mode===key}">${esc(title)}</button>`).join("")}</div>`;
+    const header = `<div class="card cbody pb-header pb-header-v12"><div class="pb-title"><h2>${esc(s.title)}</h2><span class="pb-count">${rows.length}/${Math.max(all.length, Number(data.total) || 0)}</span><span class="grow"></span>
+      ${this._boardLastRefresh?`<small class="pb-last">${esc(tr("Loaded","Odczytano"))}: ${esc(new Date(this._boardLastRefresh).toLocaleTimeString(pl?"pl-PL":"en-US",{hour:"2-digit",minute:"2-digit"}))}</small>`:""}
+      <button class="act quiet" data-pb-refresh${this._issueBoardBusy?" disabled":""}>${githubPanelIcon("refresh")}${esc(s.refresh)}</button></div>
+      <div class="pb-filters pb-primary"><label class="pb-filter"><span>${esc(s.search)}</span><input type="search" data-pb-filter="search" value="${esc(filters.search || "")}" placeholder="${esc(tr("Title, #number, label…","Tytuł, #numer, etykieta…"))}"></label>
+      <label class="pb-filter"><span>${esc(s.scope)}</span><select data-pb-scope><option value="">${esc(s.all)}</option>${availableRepos.map(repo => `<option value="${esc(repo)}"${scope === repo ? " selected" : ""}>${esc(repo)}</option>`).join("")}</select></label>
+      <label class="pb-filter"><span>${esc(s.state)}</span><select data-pb-state>${[["ALL",s.all],["OPEN",s.open],["CLOSED",s.closed]].map(([key,title]) => `<option value="${key}"${state===key?" selected":""}>${esc(title)}</option>`).join("")}</select></label></div>
+      ${!data.error?`<div class="pb-toolbar">${modes}<div class="pb-quick" role="group" aria-label="${esc(tr("Quick filters","Szybkie filtry"))}">${prefix==="status"?[["",tr("All groups","Wszystkie grupy")],["testing",tr("Testing","Do testów")],["in-progress",tr("In progress","W toku")],["ready",tr("Ready","Gotowe")]].map(([key,title])=>`<button class="act quiet" data-pb-quick="${key}" aria-pressed="${(filters.status||"")===key}">${esc(title)}</button>`).join(""):""}</div></div>
+      <details class="pb-advanced"${this._boardAdvancedOpen?" open":""}><summary>${esc(tr("Filters","Filtry"))}${filterCount?` · ${filterCount}`:""}</summary><div class="pb-filters"><label class="pb-filter"><span>${esc(s.prefix)}</span><input data-pb-prefix value="${esc(prefix)}" maxlength="40"></label>${option("status",s.status)}${option("priority",s.priority)}${option("area",s.area)}${option("label",s.label)}<button class="act quiet" data-pb-clear>${esc(s.clear)}</button></div></details>
+      ${mode==="table"?`<label class="pb-filter"><span>${esc(s.columns)} · ${esc(s.columnHelp)}</span><input data-pb-columns maxlength="500" value="${esc(normalizeIssueColumns(this._boardColumns??this._settings?.issue_board_columns,ISSUE_BOARD_COLUMNS).join(","))}"></label>`:""}${preferences}`:""}
+      ${this._boardPrefixError?`<p role="status" class="note">${esc(s.saveError)}</p>`:""}${data.warning||data.truncated||data.catalog_limited||Number(data.total)>all.length?`<p class="note">${esc(s.limited)}</p>`:""}</div>`;
     const link = (row) => "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
-    const labels = (row) => !prefs.issue_board_show_labels ? "" : boardLabels(row).map((label) => `<span class="pb-tag">${esc(label)}</span>`).join("");
-    const tile = (row) => `<a class="pb-item" href="${esc(link(row))}" target="_blank" rel="noopener noreferrer"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number} · ${esc(groupName(boardValue(row, prefix)))} · ${esc(row.state === "CLOSED" ? s.closed : s.open)}</small><div class="pb-tags">${labels(row)}</div></a>`;
+    const labels = (row) => !prefs.issue_board_show_labels ? "" : (Array.isArray(row.labels)?row.labels:[]).filter(label=>label?.name).map(label=>{const color=safeLabelColor(label.color);return `<span class="pb-tag"${color?` style="--label-color:${color}"`:""}>${esc(label.name)}</span>`;}).join("");
+    const priorityBadge=row=>{const p=boardValue(row,"priority");if(!p||p==="__label_conflict__")return "";const color=uniqueLaneColor(colorLabels,"priority",p);return `<span class="pb-priority"${color?` style="--label-color:${color}"`:""}>${esc(s.priority)}: ${esc(friendlyLane(p))}</span>`;};
+    const tile = (row) => `<a class="pb-item" href="${esc(link(row))}" target="_blank" rel="noopener noreferrer"><strong>${esc(row.title)}</strong>${priorityBadge(row)}<small>${esc(row.repo)} #${row.number}${mode==="board"?"":` · ${esc(groupName(boardValue(row,prefix)))}`} · ${esc(row.state === "CLOSED" ? s.closed : s.open)}</small><div class="pb-tags">${labels(row)}</div></a>`;
     const statuses = orderedLanes([...(filters.status ? [filters.status] : [...catalogGroups, ...all.filter(row => !filters.repo || row.repo === filters.repo).map(row => boardValue(row, prefix))]), ...rows.map((row) => boardValue(row, prefix))], laneOrder).filter(status=>!prefs.issue_board_hide_empty || rows.some(row=>boardValue(row,prefix)===status));
-    const board = `<div class="pb-board">${statuses.map((status) => {
+    this._boardLaneOrder=orderedLanes([...catalogGroups,...all.map(row=>boardValue(row,prefix))],laneOrder).filter(x=>x&&x!=="__label_conflict__");
+    const board = `<div class="pb-board pb-density-${prefs.issue_board_density}">${statuses.map((status) => {
       const group = rows.filter((row) => boardValue(row, prefix) === status);
-      return `<section class="pb-lane"><h3>${esc(groupName(status))} <span>${group.length}</span></h3>${group.map(tile).join("")}</section>`;
+      const color=colorFor(status);const index=this._boardLaneOrder.indexOf(status);const movable=index>=0;return `<section class="pb-lane" data-lane="${esc(status)}"${color?` style="--lane-color:${color}"`:""}><h3${movable?` draggable="true" data-pb-drag="${esc(status)}"`:""}>${esc(groupName(status))} <span>${group.length}</span>${movable?`<span class="grow"></span><button class="pb-arrow" data-pb-move="${esc(status)}" data-direction="-1" aria-label="${esc(tr("Move left","Przesuń w lewo"))}"${index===0?" disabled":""}>‹</button><button class="pb-arrow" data-pb-move="${esc(status)}" data-direction="1" aria-label="${esc(tr("Move right","Przesuń w prawo"))}"${index===this._boardLaneOrder.length-1?" disabled":""}>›</button>`:""}</h3>${group.map(tile).join("")}</section>`;
     }).join("")}</div>`;
     const list = `<div class="card cbody pb-list">${rows.map(tile).join("")}</div>`;
     const cell = (row,key) => {
       if (key === "issue") return `<a href="${esc(link(row))}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${esc(row.repo)} #${row.number}</small>`;
       if (key === "labels") return `<div class="pb-tags">${labels(row)}</div>`;
       const value = issueColumnText(row,key,prefix,s.conflict);
-      return esc(key === "state" ? (value === "CLOSED" ? s.closed : s.open) : value || (key === "status" ? s.unassigned : "—"));
+      return esc(key === "state" ? (value === "CLOSED" ? s.closed : s.open) : key==="status"?groupName(boardValue(row,prefix)):key==="priority"&&value?friendlyLane(value):value||"—");
     };
     const table = `<div class="card pb-table" style="--issue-table-min:${Math.max(400,columns.length*120)}px"><table><colgroup>${columns.map(key=>`<col${key==="issue"?' style="width:40%"':""}>`).join("")}</colgroup><thead><tr>${columns.map(key=>`<th>${esc(issueColumnTitle(key,s))}</th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(key=>`<td>${cell(row,key)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
     host.innerHTML = header + (data.error ? `<div class="card cbody">${esc(s.unavailable)} (${esc(data.error)})</div>` : (rows.length || (mode === "board" && statuses.length) ? (mode === "board" ? board : mode === "list" ? list : table) : `<div class="card cbody">${esc(s.empty)}</div>`));
+    const boardEl=host.querySelector(".pb-board");if(boardEl)boardEl.scrollLeft=scrollLeft;
+    host.querySelector(".pb-advanced")?.addEventListener("toggle",e=>{this._boardAdvancedOpen=e.target.open;});
+    for(const button of host.querySelectorAll?.("[data-pb-quick]")||[])button.addEventListener("click",()=>{filters.status=button.dataset.pbQuick;this._renderIssueBoard();});
+    for(const button of host.querySelectorAll?.("[data-pb-move]")||[])button.addEventListener("click",()=>{const source=button.dataset.pbMove,i=this._boardLaneOrder.indexOf(source);const dir=button.dataset.direction;this._moveBoardLane(source,this._boardLaneOrder[i+Number(dir)]);[...(host.querySelectorAll?.("[data-pb-move]")||[])].find(el=>el.dataset.pbMove===source&&el.dataset.direction===dir)?.focus?.();});
+    for(const handle of host.querySelectorAll?.("[data-pb-drag]")||[]){handle.addEventListener("dragstart",e=>{this._boardDrag=handle.dataset.pbDrag;e.dataTransfer?.setData("text/plain",this._boardDrag);});handle.addEventListener("dragend",()=>{this._boardDrag=null;});}
+    for(const lane of host.querySelectorAll?.("[data-lane]")||[]){lane.addEventListener("dragover",e=>{if(this._boardDrag&&this._boardLaneOrder.includes(lane.dataset.lane))e.preventDefault();});lane.addEventListener("drop",e=>{if(this._boardDrag){e.preventDefault();const source=this._boardDrag;this._boardDrag=null;this._moveBoardLane(source,lane.dataset.lane);}});}
     host.querySelector("[data-pb-scope]")?.addEventListener("change", event => { this._issueBoardRepo = event.target.value; this._issueBoardFilters = {}; this._loadIssueBoard(); });
     host.querySelector("[data-pb-state]")?.addEventListener("change", event => { this._issueBoardState = event.target.value; this._boardPrefsResult = ""; this._issueBoardFilters = {}; this._loadIssueBoard(); });
     host.querySelector(".pb-preferences")?.addEventListener("toggle", event => { this._boardPrefsOpen = event.target.open; });
-    for (const control of host.querySelectorAll?.("[data-pb-pref]") || []) control.addEventListener("change", () => this._setBoardPreference(control.dataset.pbPref, control.type==="checkbox"?control.checked:control.value));
+    for (const control of host.querySelectorAll?.("[data-pb-pref]") || []) control.addEventListener("change", () => this._setBoardPreference(control.dataset.pbPref, control.type==="checkbox"?control.checked:control.dataset.pbPref==="issue_board_refresh"?Number(control.value):control.value));
     host.querySelector("[data-pb-save-defaults]")?.addEventListener("click", () => this._saveBoardPreferences());
     host.querySelector("[data-pb-columns]")?.addEventListener("change", event => this._saveBoardColumns(event.target.value));
     host.querySelector("[data-pb-prefix]")?.addEventListener("change", (event) => this._saveBoardPrefix(event.target.value));
@@ -4193,6 +4285,7 @@ class GitHubPanelIssuesBoard {
     host.querySelector("[data-pb-clear]")?.addEventListener("click", () => { this._issueBoardFilters = {}; this._renderIssueBoard(); });
     for (const control of host.querySelectorAll?.("[data-pb-filter]") || []) control.addEventListener("change", () => { filters[control.dataset.pbFilter] = control.value; this._renderIssueBoard(); });
     for (const control of host.querySelectorAll?.("[data-pb-mode]") || []) control.addEventListener("click", () => { this._issueBoardMode = control.dataset.pbMode; this._boardPrefsResult = ""; this._renderIssueBoard(); });
+    this._scheduleBoardRefresh();
   }
 }
 
