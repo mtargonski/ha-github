@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.27.4-dev.9 - 2026-12-16
+
+- Opt-in Issues workflow notifications, with a repository allowlist, configurable status label prefix and watched statuses, selected mobile notification actions, and aggregate Home Assistant events. Bounded complete snapshots, persistent opaque fingerprints for deduplication, silent initial scan, backoff on errors, and no new token or write access.
+
 ## 2.27.4-dev.8.3 - 2026-12-16
 
 ### Complete dev.8 candidate

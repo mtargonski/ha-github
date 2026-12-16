@@ -63,6 +63,15 @@ async def test_config_flow_single_entry(hass):
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["options"] == {
+        "issue_notify_enabled": False,
+        "issue_notify_repositories": "",
+        "issue_notify_prefix": "status",
+        "issue_notify_statuses": "testing,done",
+        "issue_notify_targets": "",
+        "issue_notify_minutes": 5,
+        "issue_notify_new": True,
+        "issue_notify_closed": True,
+        "issue_notify_events": False,
         "issue_board_prefix": "status",
         "issue_board_columns": "issue,status,priority,area,state,updated,labels",
         "filter": "",

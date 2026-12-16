@@ -1060,3 +1060,25 @@ test("Issues Board reads closed and empty repositories and saves table columns",
   assert.equal(request.repository,"owner/private");
   assert.equal(request.refresh,true);
 });
+
+
+test("workflow settings are opt-in and list only mobile notification recipients", async () => {
+  const p = panel();
+  p._hass.language = "pl";
+  p._hass.services = {notify:{mobile_app_phone:{},persistent_notification:{},other:{}}};
+  p._settings = {issue_notify_enabled:false,issue_notify_prefix:"status",issue_notify_minutes:5,issue_notify_statuses:"testing,done"};
+  p._workflowStatus = "baseline";
+  const html = p._workflowSettingsHtml();
+  assert.match(html,/Powiadomienia o zadaniach/);
+  assert.match(html,/notify\.mobile_app_phone/);
+  assert.doesNotMatch(html,/notify\.persistent_notification/);
+  assert.match(html,/Zapisano stan początkowy/);
+  assert.match(html,/data-key="issue_notify_enabled">/);
+  let request;
+  p._draft = {issue_notify_enabled:true,issue_notify_repositories:"owner/repo",issue_notify_targets:"notify.mobile_app_phone",issue_notify_minutes:1};
+  p._hass.callWS = async msg => { request=msg; return {ok:true,settings:{...p._settings,...msg}}; };
+  p._load=async()=>{};
+  await p._save();
+  assert.equal(request.issue_notify_minutes,5);
+  assert.equal(request.issue_notify_targets,"notify.mobile_app_phone");
+});

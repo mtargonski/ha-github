@@ -1,7 +1,7 @@
 """Constants for the GitHub Card integration."""
 
 DOMAIN = "github_card"
-VERSION = "2.27.4-dev.8.3"
+VERSION = "2.27.4-dev.9"
 
 # The core GitHub integration, whose repositories the panel follows and unfollows
 GITHUB_DOMAIN = "github"
@@ -91,7 +91,19 @@ CONF_OWNED_NOTIFY_PULLS = "owned_notify_pulls"
 CONF_OWNED_NOTIFY_RELEASES = "owned_notify_releases"
 # My repositories: the archived ones hidden from the list and its totals
 CONF_OWNED_HIDE_ARCHIVED = "owned_hide_archived"
+ISSUE_NOTIFY_DEFAULTS = {
+    "issue_notify_enabled": False,
+    "issue_notify_repositories": "",
+    "issue_notify_prefix": "status",
+    "issue_notify_statuses": "testing,done",
+    "issue_notify_targets": "",
+    "issue_notify_minutes": 5,
+    "issue_notify_new": True,
+    "issue_notify_closed": True,
+    "issue_notify_events": False,
+}
 DEFAULTS = {
+    **ISSUE_NOTIFY_DEFAULTS,
     CONF_ISSUE_BOARD_PREFIX: "status",
     CONF_ISSUE_BOARD_COLUMNS: "issue,status,priority,area,state,updated,labels",
     CONF_FILTER: "",

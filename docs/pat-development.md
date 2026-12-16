@@ -14,3 +14,30 @@ Issues Board defaults to all issue states (open and closed) and supports selecti
 Private stats include open/closed issues, open/merged PRs, stars/forks/watchers when authorized. Global totals in the admin panel report known repositories and incomplete coverage. Discussion/download totals that are not available with the existing token remain unknown; no extra token/scopes or public sensor exposure. Own private PRs use an independent paginated PAT search (up to 500 search nodes), verify the viewer and author, include accessible collaborator repositories, and are deduplicated against OAuth. Checks may be unavailable for private PRs. Private snapshot and board caches use credential-bound keys, expire after 30 seconds, clear on token changes and unload, and never write private data to disk or browser storage; partial/failed results are not cached. Explicit Refresh bypasses the cache.
 
 PL: zakres zakończenia dev.8 — tablica otwarte/zamknięte, zakres repozytorium, puste kolumny wg etykiet, konfigurowalne kolumny, metadane `field:prefix`, prywatne liczniki i własne PR. Ograniczenia API i brak danych są widoczne. Nie przywracać Projects. Test live: #11 w HomeSweetHome. Rollback do dev.7 `6611dde5c9729b40b55ae28817b05d3e3089a623` (stary token wymaga ponownej konfiguracji, jeśli Projects jest potrzebne; nie przywracać unieważnionego sekretu).
+
+
+## Dev.9 – Issues workflow notifications
+
+Settings → Issue workflow notifications (PL: Ustawienia → Powiadomienia o zadaniach). Off by default. Enter exact repository names (up to 5), label prefix (default status), comma-separated watched status suffixes (default testing,done; empty = all), scan interval (5–1440 minutes), explicit notify.mobile_app_* actions (up to 5), and optionally aggregate events. New and completed issues have separate switches. No new PAT permissions or Projects access. There is no write-back from HA.
+
+First successful scan is silent. The baseline uses salted HMAC fingerprints of repository/issue identity and label status plus OPEN/CLOSED state, not encryption and not a store of titles, URLs or token values. Scope/credential changes reset the baseline. Configuration itself contains administrator-selected repository names and recipients. Store is removed on integration removal. A successful snapshot is persisted before delivery: a crash or provider failure can lose a notification, but no replay of the same observed transition. Updates between scans can be missed. Monitoring reads at most 500 issues per selected repo and 100 labels per issue; incomplete responses, identity mismatches or API errors preserve the baseline, suppress notifications and trigger bounded backoff. An inaccessible selected repo pauses the whole scan rather than implying deletion. OAuth public access and PAT private access are independent, with identity matching when both are configured. Backoff state is in memory. All private content stays out of notification messages and HA events; even aggregate counts reveal activity, so events are opt-in. Push notifications open /github-config; administrators can inspect Issues Board for the actual tasks. No automatic recipient selection.
+
+Event example (enable aggregate events explicitly):
+
+```yaml
+alias: GitHub – ready for testing
+triggers:
+  - trigger: event
+    event_type: github_card_issue_workflow
+    event_data:
+      kind: testing
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      title: GitHub Card
+      message: "{{ trigger.event.data.count }} tasks ready for testing"
+```
+
+Event kinds: new, testing, completed, status_changed. Count is aggregate across selected repos. With built-in mobile recipients enabled, do not duplicate them in automation unless intentional.
+
+PL: wybierz repozytoria, np. mtargonski/HomeSweetHome; status; testing,done; 5 minut; istniejącą akcję notify.mobile_app_*. Włącz monitorowanie i zapisz. Pierwszy odczyt nie wysyła powiadomień. Po zmianie etykiety poczekaj na następny odczyt; nie zmieniaj statusu rzeczywistych zadań wyłącznie w celu testu, użyj kontrolowanego testowego zgłoszenia. Zdarzenie zawiera wyłącznie kind i count. Wyłączenie monitorowania zatrzymuje odczyty. Po ponownym włączeniu ten sam zakres może wykryć zmiany od ostatniego zapisanego stanu. Rollback do dev.8.3 3e8aa3d6c8f4e8df004b742d32b6ceb37db8a70b; przed rollbackiem wyłącz monitorowanie. Nie restartować HA ani publikować upstream PR bez zgody.

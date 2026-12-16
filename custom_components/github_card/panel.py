@@ -80,6 +80,7 @@ from .const import (
     VERSION,
 )
 from .gh_cli import MAX_DESCRIPTION, MAX_HOMEPAGE, MAX_TOPICS, VISIBILITIES, async_create, async_status
+from .issue_notifications import NOTIFY_SCHEMA
 from .issue_labels import async_issue_label_catalog
 from .items import async_items, async_mine, async_owned_todo, async_repo_items, current_items, current_todo
 from .owned import async_owned, current_owned
@@ -495,12 +496,14 @@ async def _ws_create_repo(hass: HomeAssistant, connection: websocket_api.ActiveC
 @websocket_api.require_admin
 @websocket_api.async_response
 async def _ws_settings(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    connection.send_result(msg["id"], {"settings": settings(config_entry(hass))})
+    poller = hass.data.get(DOMAIN, {}).get("workflow_poller")
+    connection.send_result(msg["id"], {"settings": settings(config_entry(hass)), "workflow_status": poller.last_result if poller else "disabled"})
 
 
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/update_settings",
+        **NOTIFY_SCHEMA,
         vol.Optional(CONF_ISSUE_BOARD_PREFIX): vol.All(str, vol.Match(r"^[a-z0-9][a-z0-9_.-]{0,39}$")),
         vol.Optional(CONF_ISSUE_BOARD_COLUMNS): vol.All(str, vol.Length(max=500), vol.Match(r"^[a-z0-9_,:.-]+$")),
         vol.Optional(CONF_FILTER): vol.All(str, vol.Length(max=MAX_FILTER_LENGTH)),
@@ -543,4 +546,5 @@ async def _ws_update_settings(hass: HomeAssistant, connection: websocket_api.Act
             # The title bar choice is in the panel's registration: registered again with it
             frontend.async_remove_panel(hass, PANEL_PATH)
             await _async_register_sidebar(hass)
-    connection.send_result(msg["id"], {"ok": True, "settings": updated})
+    poller = hass.data.get(DOMAIN, {}).get("workflow_poller")
+    connection.send_result(msg["id"], {"ok": True, "settings": updated, "workflow_status": poller.last_result if poller else "disabled"})

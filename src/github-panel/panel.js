@@ -342,7 +342,9 @@ export class GitHubPanel extends HTMLElement {
 
   async _loadSettings() {
     try {
-      this._settings = (await this._hass.callWS({ type: "github_card/settings" })).settings;
+      const response = await this._hass.callWS({ type: "github_card/settings" });
+      this._settings = response.settings;
+      this._workflowStatus = response.workflow_status;
     } catch (_err) {
       this._settings = this._settings || { filter: "", suggest_starred: true, ignore_archived: false, notify_issues: false, notify_pulls: false, notify_releases: false, refresh_minutes: 15 };
       this._loadFailed = true;

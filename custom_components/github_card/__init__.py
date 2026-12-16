@@ -17,6 +17,9 @@ from homeassistant.helpers.typing import ConfigType
 
 from .account import forget_account
 from .const import BADGE_URL, CARD_URL, DEFAULTS, DOMAIN, LEGACY_CARD_PATH, PANEL_PATH, PANEL_URL, VERSION
+from .issue_notifications import IssueWorkflowPoller, STORAGE_KEY
+from homeassistant.helpers.storage import Store
+
 from .legacy_dashboard import async_check_legacy_dashboard
 from .notify import NewItemNotifier
 from .panel import async_register_panel
@@ -87,9 +90,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN]["owned_poller"] = owned_poller
     entry.async_on_unload(owned_poller.async_start())
 
+    workflow = IssueWorkflowPoller(hass, lambda: {**DEFAULTS, **entry.options})
+    hass.data[DOMAIN]["workflow_poller"] = workflow
+    entry.async_on_unload(workflow.async_start())
+
     def _forget_poller() -> None:
         hass.data.get(DOMAIN, {}).pop("poller", None)
         hass.data.get(DOMAIN, {}).pop("owned_poller", None)
+        hass.data.get(DOMAIN, {}).pop("workflow_poller", None)
 
     entry.async_on_unload(_forget_poller)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
@@ -98,7 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Re-arm the background pollers when a refresh interval changes."""
-    for key in ("poller", "owned_poller"):
+    for key in ("poller", "owned_poller", "workflow_poller"):
         if poller := hass.data.get(DOMAIN, {}).get(key):
             poller.async_reschedule()
 
