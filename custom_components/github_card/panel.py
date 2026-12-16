@@ -78,6 +78,7 @@ from .const import (
 from .gh_cli import MAX_DESCRIPTION, MAX_HOMEPAGE, MAX_TOPICS, VISIBILITIES, async_create, async_status
 from .items import async_items, async_mine, async_owned_todo, async_repo_items, current_items, current_todo
 from .owned import async_owned, current_owned
+from .private_repositories import async_private_items, async_private_owned, merge_owned, pat_token
 from .repositories import async_add_repository, async_apply, async_overview
 from .settings import PROTECT, RULESETS_FROM, config_entry, hide_toolbar, settings
 
@@ -268,7 +269,13 @@ async def _ws_mine(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 @websocket_api.async_response
 async def _ws_owned(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """Every repository of the token's user with its counters and latest activity (the My repositories tab)."""
-    connection.send_result(msg["id"], (await async_owned(hass, refresh=msg["refresh"])).as_dict())
+    public = await async_owned(hass, refresh=msg["refresh"])
+    token = pat_token(hass)
+    if token:
+        private = await async_private_owned(hass, token)
+        connection.send_result(msg["id"], merge_owned(public, private))
+    else:
+        connection.send_result(msg["id"], public.as_dict())
 
 
 @websocket_api.websocket_command(
@@ -290,7 +297,9 @@ async def _ws_subscribe_owned(hass: HomeAssistant, connection: websocket_api.Act
     @callback
     def _forward() -> None:
         if (owned := current_owned(hass)) is not None:
-            connection.send_message(websocket_api.event_message(msg["id"], owned.as_dict()))
+            connection.send_message(
+                websocket_api.event_message(msg["id"], {**owned.as_dict(), "pat_enabled": bool(pat_token(hass))})
+            )
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_OWNED_UPDATED, _forward)
     connection.send_result(msg["id"])
@@ -301,13 +310,17 @@ async def _ws_subscribe_owned(hass: HomeAssistant, connection: websocket_api.Act
         vol.Required("type"): f"{DOMAIN}/repo_items",
         vol.Required("repo"): vol.All(str, vol.Length(min=3, max=200)),
         vol.Optional("refresh", default=False): bool,
+        vol.Optional("pat", default=False): bool,
     }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
 async def _ws_repo_items(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
     """The open issues and pull requests of one repository (unfolded in My repositories)."""
-    items = await async_repo_items(hass, msg["repo"], refresh=msg["refresh"])
+    if msg["pat"]:
+        items = await async_private_items(hass, msg["repo"])
+    else:
+        items = await async_repo_items(hass, msg["repo"], refresh=msg["refresh"])
     connection.send_result(msg["id"], items.as_dict())
 
 
