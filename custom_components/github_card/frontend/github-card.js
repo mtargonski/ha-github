@@ -76,7 +76,7 @@ function pickerDefine(tag, Card, options) {
  * entity registry (platform "github", translation key, device), whatever the language.
  */
 
-const VERSION = "2.27.4-dev.7";
+const VERSION = "2.27.4-dev.8.2";
 
 // Material Design Icons paths.
 // The width of an element's whole text in its own font, in fractional pixels (scrollWidth is rounded).
@@ -1702,8 +1702,8 @@ class GitHubMiniCardEditor extends GitHubEditorBase {
 // A read-only admin dashboard card. No private data is stored in HA entities or browser storage.
 
 const ISSUES_COPY = {
-  en: { title: "GitHub issues", refresh: "Refresh", loading: "Loading issues…", empty: "No open issues", denied: "Administrator access required.", error: "Could not load issues.", partial: "Some data could not be loaded.", showing: "Showing", updated: "Updated", repository: "Repository (owner/name, empty = all)", limit: "Maximum issues", interval: "Refresh interval (minutes)", labels: "Show labels", cardTitle: "Title", projectStatus: "Status", priority: "Priority", group: "Group by project status", unassigned: "No readable status", projectError: "Project data unavailable; issues are still shown.", projectRedacted: "GitHub hid project items. The project token cannot identify some private issues.", projectMatched: "Project matches", iteration: "Iteration", target_date: "Target date", package: "Package", filters: "Show filters", search: "Search issues", all: "All", area: "Area", clear: "Clear filters", compact: "Compact rows", noResults: "No matching issues", sort: "Sort by priority", collapse: "Collapse groups by default", diagnostics: "Show diagnostics", viewMode: "View mode", auto: "Automatic", vertical: "List", table: "Table", compactView: "Compact", label: "Label", issue: "Issue", showViewSwitch: "Show view switch" },
-  pl: { title: "Zgłoszenia GitHub", refresh: "Odśwież", loading: "Pobieranie zgłoszeń…", empty: "Brak otwartych zgłoszeń", denied: "Wymagany dostęp administratora.", error: "Nie udało się pobrać zgłoszeń.", partial: "Nie udało się pobrać części danych.", showing: "Wyświetlono", updated: "Aktualizacja", repository: "Repozytorium (właściciel/nazwa, puste = wszystkie)", limit: "Maksymalna liczba zgłoszeń", interval: "Odświeżanie (minuty)", labels: "Pokaż etykiety", cardTitle: "Tytuł", projectStatus: "Status", priority: "Priorytet", group: "Grupuj według statusu projektu", unassigned: "Brak dostępnego statusu", projectError: "Dane projektu niedostępne. Zgłoszenia nadal są widoczne.", projectRedacted: "GitHub ukrył elementy projektu. Token Projects nie pozwala zidentyfikować części prywatnych zgłoszeń.", projectMatched: "Dopasowania w projekcie", iteration: "Iteracja", target_date: "Termin", package: "Pakiet", filters: "Pokaż filtry", search: "Szukaj zgłoszeń", all: "Wszystkie", area: "Obszar", clear: "Wyczyść filtry", compact: "Kompaktowe wiersze", noResults: "Brak pasujących zgłoszeń", sort: "Sortuj według priorytetu", collapse: "Domyślnie zwijaj grupy", diagnostics: "Pokaż diagnostykę", viewMode: "Tryb widoku", auto: "Automatyczny", vertical: "Lista pionowa", table: "Tabela", compactView: "Kompaktowy", label: "Etykieta", issue: "Zgłoszenie", showViewSwitch: "Pokaż przełącznik widoku" },
+  en: { title: "GitHub issues", refresh: "Refresh", loading: "Loading issues…", empty: "No open issues", denied: "Administrator access required.", error: "Could not load issues.", partial: "Some data could not be loaded.", showing: "Showing", updated: "Updated", repository: "Repository (owner/name, empty = all)", limit: "Maximum issues", interval: "Refresh interval (minutes)", labels: "Show labels", cardTitle: "Title", groupStatus: "Status", priority: "Priority", group: "Group by label prefix", prefix: "Status label prefix", conflict: "Conflicting labels", unassigned: "No readable status", filters: "Show filters", search: "Search issues", all: "All", area: "Area", clear: "Clear filters", compact: "Compact rows", noResults: "No matching issues", sort: "Sort by priority", collapse: "Collapse groups by default", viewMode: "View mode", auto: "Automatic", vertical: "List", table: "Table", compactView: "Compact", label: "Label", issue: "Issue", showViewSwitch: "Show view switch" },
+  pl: { title: "Zgłoszenia GitHub", refresh: "Odśwież", loading: "Pobieranie zgłoszeń…", empty: "Brak otwartych zgłoszeń", denied: "Wymagany dostęp administratora.", error: "Nie udało się pobrać zgłoszeń.", partial: "Nie udało się pobrać części danych.", showing: "Wyświetlono", updated: "Aktualizacja", repository: "Repozytorium (właściciel/nazwa, puste = wszystkie)", limit: "Maksymalna liczba zgłoszeń", interval: "Odświeżanie (minuty)", labels: "Pokaż etykiety", cardTitle: "Tytuł", groupStatus: "Status", priority: "Priorytet", group: "Grupuj według prefiksu etykiet", prefix: "Prefiks etykiet statusu", conflict: "Sprzeczne etykiety", unassigned: "Brak dostępnego statusu", filters: "Pokaż filtry", search: "Szukaj zgłoszeń", all: "Wszystkie", area: "Obszar", clear: "Wyczyść filtry", compact: "Kompaktowe wiersze", noResults: "Brak pasujących zgłoszeń", sort: "Sortuj według priorytetu", collapse: "Domyślnie zwijaj grupy", viewMode: "Tryb widoku", auto: "Automatyczny", vertical: "Lista pionowa", table: "Tabela", compactView: "Kompaktowy", label: "Etykieta", issue: "Zgłoszenie", showViewSwitch: "Pokaż przełącznik widoku" },
 };
 const issueCopy = (hass) => ISSUES_COPY[(hass?.locale?.language || hass?.language || "en").split("-")[0]] || ISSUES_COPY.en;
 const issueRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -1713,8 +1713,8 @@ const issueInt = (value, fallback, min, max) => Number.isInteger(Number(value)) 
 function issueCardConfig(config) {
   const repository = String(config.repository || "").trim();
   if (repository && !issueRepo.test(repository)) throw new Error("Repository must be owner/name");
-  return { ...config, repository, max_issues: issueInt(config.max_issues, 20, 1, 100),
-    refresh_minutes: issueInt(config.refresh_minutes, 5, 1, 60), show_labels: config.show_labels !== false, group_by_status: config.group_by_status === true, show_filters: config.show_filters !== false, compact: config.compact === true, view_mode: ["auto", "list", "vertical", "compact", "table"].includes(config.view_mode) ? (config.view_mode === "vertical" ? "list" : config.view_mode) : config.compact === true ? "compact" : config.compact === false ? "list" : "auto", show_view_switch: config.show_view_switch !== false, sort_by_priority: config.sort_by_priority === true, collapse_groups: config.collapse_groups === true, show_diagnostics: config.show_diagnostics === true };
+  return { ...config, repository, status_prefix: normalizePrefix(config.status_prefix), max_issues: issueInt(config.max_issues, 20, 1, 100),
+    refresh_minutes: issueInt(config.refresh_minutes, 5, 1, 60), show_labels: config.show_labels !== false, group_by_status: config.group_by_status === true, show_filters: config.show_filters !== false, compact: config.compact === true, view_mode: ["auto", "list", "vertical", "compact", "table"].includes(config.view_mode) ? (config.view_mode === "vertical" ? "list" : config.view_mode) : config.compact === true ? "compact" : config.compact === false ? "list" : "auto", show_view_switch: config.show_view_switch !== false, sort_by_priority: config.sort_by_priority === true, collapse_groups: config.collapse_groups === true };
 }
 
 function issueCardRows(rows, repository, limit) {
@@ -1728,7 +1728,21 @@ function issueCardRows(rows, repository, limit) {
   return [...unique.values()].sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || ""))).slice(0, limit);
 }
 
-const issueValue = (row, key) => typeof row.project?.[key] === "string" ? row.project[key] : "";
+function normalizePrefix(value) {
+  const prefix = String(value ?? "status").trim().replace(/:$/, "").toLowerCase();
+  return /^[a-z0-9][a-z0-9_.-]{0,39}$/.test(prefix) ? prefix : "status";
+}
+function prefixValues(row, prefix = "status") {
+  const start = normalizePrefix(prefix) + ":";
+  return [...new Set(issueLabels(row).filter(name => name.toLowerCase().startsWith(start)).map(name => name.slice(start.length).trim()).filter(Boolean))].sort();
+}
+const labelGroup = (row, prefix = "status") => {
+  const values = prefixValues(row, prefix);
+  return values.length > 1 ? "__label_conflict__" : values[0] || "";
+};
+const issueValue = (row, key, prefix = "status") => labelGroup(row, key === "status" ? prefix : key);
+const statusOrder = ["backlog", "analysis", "ready", "in-progress", "testing", "blocked", "done"];
+const priorityOrder = ["critical", "high", "normal", "low"];
 const issueLabels = (row) => (Array.isArray(row.labels) ? row.labels : []).map((label) => String(label?.name || "")).filter(Boolean);
 const issueAreas = (row) => issueLabels(row).filter((name) => name.startsWith("area:"));
 function issueOrder(values, order = []) {
@@ -1736,14 +1750,14 @@ function issueOrder(values, order = []) {
   return [...new Set(values)].sort((a, b) => a === b ? 0 : !a ? 1 : !b ? -1 :
     (ranks.get(a) ?? Infinity) === (ranks.get(b) ?? Infinity) ? a.localeCompare(b) : (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity));
 }
-function issueFilterRows(rows, filters = {}, priorityOrder = [], sortPriority = false) {
+function issueFilterRows(rows, filters = {}, priorityOrder = [], sortPriority = false, prefix = "status") {
   const query = String(filters.search || "").trim().toLowerCase();
   const result = rows.filter((row) => {
-    if (filters.status && issueValue(row, "status") !== filters.status) return false;
+    if (filters.status && issueValue(row, "status", prefix) !== filters.status) return false;
     if (filters.priority && issueValue(row, "priority") !== filters.priority) return false;
     if (filters.area && !issueAreas(row).includes(filters.area)) return false;
     if (filters.label && !issueLabels(row).includes(filters.label)) return false;
-    return !query || [row.title, row.repo, "#" + row.number, ...(Array.isArray(row.labels) ? row.labels.map((label) => label?.name) : []), ...Object.values(row.project || {})].join(" ").toLowerCase().includes(query);
+    return !query || [row.title, row.repo, "#" + row.number, ...(Array.isArray(row.labels) ? row.labels.map((label) => label?.name) : [])].join(" ").toLowerCase().includes(query);
   });
   if (sortPriority) {
     const ranks = new Map(issueOrder(result.map((row) => issueValue(row, "priority")), priorityOrder).map((value, i) => [value, i]));
@@ -1856,7 +1870,6 @@ class GitHubIssuesCard extends HTMLElement {
     this._error = false;
     this._warning = false;
     this._updated = null;
-    this._project = null;
   }
 
   _unsubscribe() {
@@ -1908,7 +1921,6 @@ class GitHubIssuesCard extends HTMLElement {
       this._error = !!result.error;
       this._warning = !!result.warning || !!result.truncated;
       this._updated = result.fetched_at || null;
-      this._project = result.error ? null : result.project || null;
     } catch {
       if (seq !== this._seq || !this._active()) return;
       this._rows = [];
@@ -1916,7 +1928,6 @@ class GitHubIssuesCard extends HTMLElement {
       this._error = true;
       this._warning = false;
       this._updated = null;
-      this._project = null;
     }
     this._busy = false;
     this._loaded = true;
@@ -1934,22 +1945,23 @@ class GitHubIssuesCard extends HTMLElement {
     const admin = this._admin();
     const title = esc((admin && config.title) || s.title);
     const allRows = admin ? this._rows : [];
-    const project = admin ? this._project : null;
+    const prefix = config.status_prefix;
+    const groupName = value => value === "__label_conflict__" ? s.conflict : value || s.unassigned;
     // On successful refresh drop filters whose values are no longer available.
     if (admin && this._loaded && !this._busy && !this._error) {
       for (const key of ["status", "priority", "area", "label"]) {
-        const values = key === "area" ? allRows.flatMap(issueAreas) : key === "label" ? allRows.flatMap(issueLabels) : allRows.map((row) => issueValue(row, key));
+        const values = key === "area" ? allRows.flatMap(issueAreas) : key === "label" ? allRows.flatMap(issueLabels) : allRows.map((row) => issueValue(row, key, prefix));
         if (this._filters[key] && !values.includes(this._filters[key])) delete this._filters[key];
       }
     }
-    const filtered = issueFilterRows(allRows, this._filters, project?.priority_order, config.sort_by_priority);
+    const filtered = issueFilterRows(allRows, this._filters, priorityOrder, config.sort_by_priority, prefix);
     const rows = filtered.slice(0, config.max_issues);
     const hasFilters = Object.values(this._filters).some(Boolean);
-    const select = (key, title, values) => values.length ? `<label class="filter"><span>${esc(title)}</span><select data-filter="${key}"><option value="">${esc(s.all)}</option>${values.map((value) => `<option value="${esc(value)}"${this._filters[key] === value ? " selected" : ""}>${esc(value)}</option>`).join("")}</select></label>` : "";
+    const select = (key, title, values) => values.length ? `<label class="filter"><span>${esc(title)}</span><select data-filter="${key}"><option value="">${esc(s.all)}</option>${values.map((value) => `<option value="${esc(value)}"${this._filters[key] === value ? " selected" : ""}>${esc(key === "status" ? groupName(value) : value)}</option>`).join("")}</select></label>` : "";
     const filterHtml = admin && config.show_filters && this._loaded && !this._error && (allRows.length || hasFilters)
       ? `<div class="filters"><label class="filter search"><span>${esc(s.search)}</span><input type="search" data-filter="search" value="${esc(this._filters.search || "")}"></label>
-      ${select("status", s.projectStatus, issueOrder(allRows.map((row) => issueValue(row, "status")).filter(Boolean), project?.status_order))}
-      ${select("priority", s.priority, issueOrder(allRows.map((row) => issueValue(row, "priority")).filter(Boolean), project?.priority_order))}
+      ${select("status", s.groupStatus, issueOrder(allRows.map((row) => issueValue(row, "status", prefix)).filter(Boolean), prefix === "status" ? statusOrder : []))}
+      ${select("priority", s.priority, issueOrder(allRows.map((row) => issueValue(row, "priority")).filter(Boolean), priorityOrder))}
       ${select("area", s.area, issueOrder(allRows.flatMap(issueAreas)))}
       ${select("label", s.label, issueOrder(allRows.flatMap(issueLabels)))}
       ${hasFilters ? `<button class="clear" data-clear>${esc(s.clear)}</button>` : ""}</div>` : "";
@@ -1962,36 +1974,32 @@ class GitHubIssuesCard extends HTMLElement {
       const updated = row.updated && Number.isFinite(Date.parse(row.updated))
         ? new Date(row.updated).toLocaleDateString(issueCopy(this._hass) === ISSUES_COPY.pl ? "pl" : "en")
         : "";
-      const projectFields = [["projectStatus", row.project?.status], ["priority", row.project?.priority], ["iteration", row.project?.iteration], ["target_date", row.project?.target_date], ["package", row.project?.package]]
+      const labelFields = [["groupStatus", groupName(issueValue(row, "status", prefix))], ["priority", issueValue(row, "priority")]]
         .filter(([, value]) => typeof value === "string" && value)
-        .map(([key, value]) => `<span class="project-field">${esc(s[key])}: ${esc(value)}</span>`).join("");
+        .map(([key, value]) => `<span class="group-field">${esc(s[key])}: ${esc(value)}</span>`).join("");
       const labels = config.show_labels ? (Array.isArray(row.labels) ? row.labels.slice(0, 6) : []).map((label) => {
         const color = /^[0-9a-f]{6}$/i.test(label?.color || "") ? "#" + label.color : "var(--secondary-text-color)";
         return `<span class="label" style="--label-color:${color}">${esc(label?.name)}</span>`;
       }).join("") : "";
-      return `<a class="issue${compact ? " compact" : ""}" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><ha-icon class="dot" icon="mdi:record-circle-outline"></ha-icon><span class="body"><strong>${esc(row.title)}</strong><small>${compact && config.repository ? "" : esc(row.repo) + " "}#${row.number}${updated && !compact ? " · " + esc(s.updated + ": " + updated) : ""}</small>${projectFields ? `<span class="labels">${projectFields}</span>` : ""}${labels ? `<span class="labels">${labels}</span>` : ""}</span><ha-icon class="open" icon="mdi:open-in-new"></ha-icon></a>`;
+      return `<a class="issue${compact ? " compact" : ""}" href="${esc(href)}" target="_blank" rel="noopener noreferrer"><ha-icon class="dot" icon="mdi:record-circle-outline"></ha-icon><span class="body"><strong>${esc(row.title)}</strong><small>${compact && config.repository ? "" : esc(row.repo) + " "}#${row.number}${updated && !compact ? " · " + esc(s.updated + ": " + updated) : ""}</small>${labelFields ? `<span class="labels">${labelFields}</span>` : ""}${labels ? `<span class="labels">${labels}</span>` : ""}</span><ha-icon class="open" icon="mdi:open-in-new"></ha-icon></a>`;
     };
-    const renderRows = (group) => mode !== "table" ? group.map(renderRow).join("") : `<div class="table-wrap"><table><thead><tr>${[s.issue, s.projectStatus, s.priority, s.target_date, s.package, ...(config.show_labels ? [s.label] : [])].map((name) => `<th>${esc(name)}</th>`).join("")}</tr></thead><tbody>${group.map((row) => {
+    const renderRows = (group) => mode !== "table" ? group.map(renderRow).join("") : `<div class="table-wrap"><table><thead><tr>${[s.issue, s.groupStatus, s.priority, ...(config.show_labels ? [s.label] : [])].map((name) => `<th>${esc(name)}</th>`).join("")}</tr></thead><tbody>${group.map((row) => {
       const url = "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
-      return `<tr><td><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${config.repository ? "" : esc(row.repo) + " "}#${row.number}</small></td>${["status", "priority", "target_date", "package"].map((key) => `<td>${esc(issueValue(row, key) || "—")}</td>`).join("")}${config.show_labels ? `<td><div class="labels">${issueLabels(row).map((label) => `<span class="label">${esc(label)}</span>`).join("")}</div></td>` : ""}</tr>`;
+      return `<tr><td><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${config.repository ? "" : esc(row.repo) + " "}#${row.number}</small></td>${["status", "priority"].map((key) => `<td>${esc(issueValue(row, key, prefix) ? groupName(issueValue(row, key, prefix)) : key === "status" ? s.unassigned : "—")}</td>`).join("")}${config.show_labels ? `<td><div class="labels">${issueLabels(row).map((label) => `<span class="label">${esc(label)}</span>`).join("")}</div></td>` : ""}</tr>`;
     }).join("")}</tbody></table></div>`;
-    const grouped = config.group_by_status && rows.some((row) => row.project?.status);
+    const grouped = config.group_by_status && rows.length > 0;
     const groups = new Map();
     if (grouped) for (const row of rows) {
-      const status = row.project?.status || "";
+      const status = issueValue(row, "status", prefix);
       if (!groups.has(status)) groups.set(status, []);
       groups.get(status).push(row);
     }
-    const items = grouped ? issueOrder([...groups.keys()], project?.status_order)
+    const items = grouped ? issueOrder([...groups.keys()], prefix === "status" ? statusOrder : [])
       .map((key, index) => {
         const group = groups.get(key);
         const open = this._collapsed.has(key) ? !this._collapsed.get(key) : !config.collapse_groups;
-        return `<details data-group="${index}"${open ? " open" : ""}><summary class="group">${esc(key || s.unassigned)} <span>${group.length}</span></summary>${renderRows(group)}</details>`;
+        return `<details data-group="${index}"${open ? " open" : ""}><summary class="group">${esc(groupName(key))} <span>${group.length}</span></summary>${renderRows(group)}</details>`;
       }).join("") : renderRows(rows);
-    const projectNote = project?.configured ? [
-      project.error ? s.projectError : config.show_diagnostics || project.redacted || !project.matched ? `${s.projectMatched}: ${Number(project.matched) || 0}` : "",
-      project.redacted ? s.projectRedacted : "",
-    ].filter(Boolean).join(" · ") : "";
     const switchHtml = admin && config.show_view_switch ? `<div class="view-switch">${[["auto",s.auto],["list",s.vertical],["compact",s.compactView],["table",s.table]].map(([key,name]) => `<button data-view-mode="${key}" aria-pressed="${selectedMode === key}">${esc(name)}</button>`).join("")}</div>` : "";
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;min-width:0;width:100%} ha-card{box-sizing:border-box;width:100%;padding:16px;overflow:hidden} header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
@@ -2003,13 +2011,13 @@ class GitHubIssuesCard extends HTMLElement {
       strong{font-size:14px;font-weight:600;line-height:1.35}small,.note,.foot{color:var(--secondary-text-color);font-size:12px}
       .dot{color:var(--success-color,#3fb950);--mdc-icon-size:20px}.open{color:var(--secondary-text-color);--mdc-icon-size:16px}
       .labels{display:flex;gap:5px;flex-wrap:wrap}.label{border:1px solid var(--label-color);border-radius:12px;padding:1px 6px;font-size:11px}
-      .project-field{font-size:11px;background:var(--secondary-background-color);border-radius:8px;padding:3px 7px}.group{font-size:14px;margin:14px 0 6px}.group span{color:var(--secondary-text-color);font-weight:400}
+      .group-field{font-size:11px;background:var(--secondary-background-color);border-radius:8px;padding:3px 7px}.group{font-size:14px;margin:14px 0 6px}.group span{color:var(--secondary-text-color);font-weight:400}
       .filters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}.filter{display:grid;gap:3px;flex:1;min-width:100px;font-size:11px;color:var(--secondary-text-color)}.search{flex-basis:100%}.filter input,.filter select{box-sizing:border-box;min-width:0;width:100%;border:1px solid var(--divider-color);border-radius:8px;padding:8px;background:var(--secondary-background-color);color:var(--primary-text-color);font:inherit;font-size:13px}.clear{font-size:12px}.group{cursor:pointer;padding:7px 0}.compact{padding:6px 0;gap:6px}.compact .body{gap:2px}.compact strong{font-size:13px}
-      .view-switch{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.view-switch button{font-size:12px;border:1px solid var(--divider-color);border-radius:8px}.view-switch button[aria-pressed=true]{border-color:var(--primary-color);color:var(--primary-color);font-weight:600}.table-wrap{overflow-x:auto;max-width:100%}table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}th,td{padding:8px;border-bottom:1px solid var(--divider-color);vertical-align:top}th{white-space:nowrap;color:var(--secondary-text-color);font-size:12px}td:first-child{min-width:180px;overflow-wrap:anywhere}td a{color:var(--primary-text-color);font-weight:600;text-decoration:none}td small{display:block}.table-wrap .label{border-color:var(--divider-color)}
+      .view-switch{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}.view-switch button{font-size:12px;border:1px solid var(--divider-color);border-radius:8px}.view-switch button[aria-pressed=true]{border-color:var(--primary-color);color:var(--primary-color);font-weight:600}.table-wrap{overflow-x:auto;max-width:100%}table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:13px}th,td{padding:8px;border-bottom:1px solid var(--divider-color);vertical-align:top}th{white-space:nowrap;color:var(--secondary-text-color);font-size:12px}th:first-child,td:first-child{width:48%;min-width:180px;overflow-wrap:anywhere}td a{color:var(--primary-text-color);font-weight:600;text-decoration:none}td small{display:block}.table-wrap .label{border-color:var(--divider-color)}
       .note{padding:8px 0}.foot{padding-top:10px;display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between}
       button:focus-visible,.issue:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}
     </style><ha-card><header><ha-icon icon="mdi:github"></ha-icon><h2>${title}</h2>${count}${admin ? `<button data-refresh aria-label="${esc(s.refresh)}" title="${esc(s.refresh)}"${this._busy ? " disabled" : ""}><ha-icon icon="mdi:refresh"></ha-icon></button>` : ""}</header>
-    ${status ? `<div class="note" role="status">${esc(status)}</div>` : ""}${admin && this._warning ? `<div class="note" role="status">${esc(s.partial)}</div>` : ""}${projectNote ? `<div class="note" role="status">${esc(projectNote)}</div>` : ""}${switchHtml}${filterHtml}${items}
+    ${status ? `<div class="note" role="status">${esc(status)}</div>` : ""}${admin && this._warning ? `<div class="note" role="status">${esc(s.partial)}</div>` : ""}${switchHtml}${filterHtml}${items}
     ${admin && this._loaded && !this._error ? `<div class="foot"><span>${esc(s.showing)} ${rows.length}/${esc(hasFilters ? filtered.length : this._total)}</span><span>${date ? esc(s.updated + ": " + date) : ""}</span></div>` : ""}</ha-card>`;
     this.shadowRoot.querySelector("[data-refresh]")?.addEventListener("click", () => this._load(true));
     // Keep filters local to this card, never persisted to browser storage.
@@ -2021,7 +2029,7 @@ class GitHubIssuesCard extends HTMLElement {
       });
     }
     this.shadowRoot.querySelector("[data-clear]")?.addEventListener("click", () => { this._filters = {}; this._render(); });
-    const keys = grouped ? issueOrder([...groups.keys()], project?.status_order) : [];
+    const keys = grouped ? issueOrder([...groups.keys()], prefix === "status" ? statusOrder : []) : [];
     for (const detail of this.shadowRoot.querySelectorAll?.("[data-group]") || []) {
       detail.addEventListener("toggle", () => { this._collapsed.set(keys[Number(detail.dataset.group)], !detail.open); });
     }
@@ -2045,20 +2053,20 @@ class GitHubIssuesCardEditor extends HTMLElement {
     }
     const s = issueCopy(this._hass);
     this._form.hass = this._hass;
-    this._form.computeLabel = ({ name }) => ({ title: s.cardTitle, repository: s.repository, max_issues: s.limit, refresh_minutes: s.interval, show_labels: s.labels, group_by_status: s.group, show_filters: s.filters, compact: s.compact, sort_by_priority: s.sort, collapse_groups: s.collapse, show_diagnostics: s.diagnostics, view_mode: s.viewMode, show_view_switch: s.showViewSwitch })[name] || name;
+    this._form.computeLabel = ({ name }) => ({ title: s.cardTitle, repository: s.repository, max_issues: s.limit, refresh_minutes: s.interval, show_labels: s.labels, group_by_status: s.group, status_prefix: s.prefix, show_filters: s.filters, compact: s.compact, sort_by_priority: s.sort, collapse_groups: s.collapse, view_mode: s.viewMode, show_view_switch: s.showViewSwitch })[name] || name;
     if (this._schemaLanguage !== s) { this._schemaLanguage = s; this._schema = [
       { name: "title", selector: { text: {} } }, { name: "repository", selector: { text: {} } },
       { name: "max_issues", selector: { number: { min: 1, max: 100, mode: "box" } } },
       { name: "refresh_minutes", selector: { number: { min: 1, max: 60, mode: "box" } } },
       { name: "show_labels", selector: { boolean: {} } },
-      { name: "group_by_status", selector: { boolean: {} } },
+      { name: "group_by_status", selector: { boolean: {} } }, { name: "status_prefix", selector: { text: {} } },
       { name: "view_mode", selector: { select: { options: [{value:"auto",label:s.auto},{value:"list",label:s.vertical},{value:"compact",label:s.compactView},{value:"table",label:s.table}], mode:"dropdown" } } },
-      ...["show_filters", "sort_by_priority", "collapse_groups", "show_diagnostics", "show_view_switch"].map((name) => ({ name, selector: { boolean: {} } })),
+      ...["show_filters", "sort_by_priority", "collapse_groups", "show_view_switch"].map((name) => ({ name, selector: { boolean: {} } })),
     ]; }
     this._form.schema = this._schema;
     if (this._last !== this._config) {
       this._last = this._config;
-      this._form.data = { max_issues: 20, refresh_minutes: 5, show_labels: true, group_by_status: false, show_filters: true, compact: false, sort_by_priority: false, collapse_groups: false, show_diagnostics: false, show_view_switch: true, ...this._config, view_mode: issueCardConfig(this._config).view_mode };
+      this._form.data = { max_issues: 20, refresh_minutes: 5, show_labels: true, group_by_status: false, status_prefix: "status", show_filters: true, compact: false, sort_by_priority: false, collapse_groups: false, show_view_switch: true, ...this._config, view_mode: issueCardConfig(this._config).view_mode };
     }
   }
 }

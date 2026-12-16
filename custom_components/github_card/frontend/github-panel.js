@@ -27,10 +27,10 @@
  *   notifications, and the title bar hidden (the tabs and the menu button stay).
  */
 
-const GITHUB_PANEL_VERSION = "2.27.4-dev.7";
+const GITHUB_PANEL_VERSION = "2.27.4-dev.8.2";
 // No Activity tab since 2.3.0: the Repositories tab shows the same; /github-config/activity opens Repositories.
 // Your own first (repositories, issues, pull requests), then the followed repositories of other accounts and theirs
-const GITHUB_PANEL_TABS = ["owned", "myissues", "projects", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
+const GITHUB_PANEL_TABS = ["owned", "myissues", "issuesboard", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
 // The tab of the base address (/github-config), the first one
 const GITHUB_PANEL_HOME = "owned";
 // Upper bound of the minimum age of the Branches tab, in days (kept in step with const.py)
@@ -1863,7 +1863,7 @@ const GITHUB_PANEL_STYLE = `
        counters as small pills, pill buttons, the project's purple as accent ── */
     :host { --gh-sec:color-mix(in srgb, var(--primary-text-color) 6%, var(--card-background-color, #fff)); --gh-ink:color-mix(in srgb, var(--gh-accent) 70%, var(--primary-text-color)); }
     main { max-width:1180px; }
-    main.projects-wide { max-width:none; width:100%; min-width:0; }
+    main.issuesboard-wide { max-width:none; width:100%; min-width:0; }
     #projects { min-width:0; }
     .pb-header { margin-bottom:16px; }
     .pb-title { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
@@ -2182,8 +2182,10 @@ class GitHubPanel extends HTMLElement {
     const head = !first && (Boolean(hass?.themes?.darkMode) !== Boolean(this._hass?.themes?.darkMode) || Date.now() - (this._headAt || 0) > 30000);
     this._hass = hass;
     if (identityChanged) {
-      this._clearProjectBoard();
-      if (!first && this._tab === "projects") this._loadProjectBoard();
+      this._boardPrefix = undefined;
+      this._boardPrefixError = false;
+      this._clearIssueBoard();
+      if (!first && this._tab === "issuesboard") this._loadIssueBoard();
     }
     if (this._menu) this._menu.hass = hass;
     if (this._tabMenu) this._tabMenu.hass = hass;
@@ -2200,7 +2202,7 @@ class GitHubPanel extends HTMLElement {
     this._watchConnection(true);
     // Back on the panel after a failed load: try again now.
     if (this._hass && this._failed) this._reload();
-    if (this._tab === "projects" && !this._projectBoard && !this._projectBoardBusy) this._loadProjectBoard();
+    if (this._tab === "issuesboard" && !this._issueBoard && !this._issueBoardBusy) this._loadIssueBoard();
   }
 
   disconnectedCallback() {
@@ -2208,7 +2210,7 @@ class GitHubPanel extends HTMLElement {
     this._fold = null;
     this._watchConnection(false);
     clearTimeout(this._retryTimer);
-    this._clearProjectBoard();
+    this._clearIssueBoard();
     if (this._unsub) {
       this._unsub.then((off) => off()).catch(() => {});
       this._unsub = null;
@@ -2228,7 +2230,7 @@ class GitHubPanel extends HTMLElement {
   _watchConnection(on) {
     const connection = this._hass?.connection;
     if (!connection?.addEventListener) return;
-    this._onReady ||= () => { this._reload(); if (this._tab === "projects") this._loadProjectBoard(); };
+    this._onReady ||= () => { this._reload(); if (this._tab === "issuesboard") this._loadIssueBoard(); };
     connection.removeEventListener("ready", this._onReady);
     if (on) connection.addEventListener("ready", this._onReady);
   }
@@ -2273,7 +2275,7 @@ class GitHubPanel extends HTMLElement {
   }
 
   _t(key, vars = {}) {
-    if (key === "projects") return this._lang() === "pl" ? "Projekty" : "Projects";
+    if (key === "issuesboard") return "Issues Board";
     let text = GITHUB_PANEL_STRINGS[this._lang()][key] ?? GITHUB_PANEL_STRINGS.en[key] ?? key;
     for (const [k, v] of Object.entries(vars)) text = text.replace(`{${k}}`, () => (k === "error" ? this._errorText(v) : v));
     return text;
@@ -2297,8 +2299,8 @@ class GitHubPanel extends HTMLElement {
           if (!this._busy && changes.some((ev) => ev?.entry?.domain === "github")) this._load();
           if (changes.some((ev) => ev?.entry?.domain === "github_card")) {
             // Invalidate any outstanding admin requests when the PAT config changes.
-            this._clearProjectBoard();
-            if (this._tab === "projects") this._loadProjectBoard();
+            this._clearIssueBoard();
+            if (this._tab === "issuesboard") this._loadIssueBoard();
             this._ownedSeq = (this._ownedSeq || 0) + 1;
             this._ownedTodoSeq = (this._ownedTodoSeq || 0) + 1;
             for (const row of this._owned?.repositories || []) {
@@ -2397,6 +2399,7 @@ class GitHubPanel extends HTMLElement {
     this._renderCreate();
     this._renderBranches();
     this._renderOwned();
+    if (this._tab === "issuesboard") this._renderIssueBoard();
   }
 
   // ── Tabs ──
@@ -2448,8 +2451,8 @@ class GitHubPanel extends HTMLElement {
     const previous = this._tab;
     this._tab = tab;
     const root = this.shadowRoot;
-    root.querySelector?.("main")?.classList.toggle("projects-wide", tab === "projects");
-    if (previous === "projects" && tab !== "projects") this._clearProjectBoard();
+    root.querySelector?.("main")?.classList.toggle("issuesboard-wide", tab === "issuesboard");
+    if (previous === "issuesboard" && tab !== "issuesboard") this._clearIssueBoard();
     for (const button of root.querySelectorAll?.(".tab") || []) {
       const selected = button.dataset.tab === tab;
       button.classList.toggle("active", selected);
@@ -2467,9 +2470,9 @@ class GitHubPanel extends HTMLElement {
     if (tab === "mine" && !this._mine && !this._mineBusy) this._loadMine();
     if (tab === "branches" && !this._branches && !this._branchesBusy) this._loadBranches();
     if (tab === "owned" && !this._owned && !this._ownedBusy) this._loadOwned();
-    if (tab === "projects") {
-      if (!this._projectBoard && !this._projectBoardBusy) this._loadProjectBoard();
-      this._renderProjectBoard();
+    if (tab === "issuesboard") {
+      if (!this._issueBoard && !this._issueBoardBusy) this._loadIssueBoard();
+      this._renderIssueBoard();
     }
     if (tab === "myissues") {
       if (!this._ownedTodo) this._loadOwnedTodo();
@@ -2496,7 +2499,7 @@ class GitHubPanel extends HTMLElement {
         <section id="tab-repos" role="tabpanel" aria-labelledby="tabbtn-repos"><div id="repos"></div></section>
         <section id="tab-owned" role="tabpanel" aria-labelledby="tabbtn-owned"><div id="owned"></div></section>
         <section id="tab-myissues" role="tabpanel" aria-labelledby="tabbtn-myissues"><div id="myissues"></div></section>
-        <section id="tab-projects" role="tabpanel" aria-labelledby="tabbtn-projects"><div id="projects"></div></section>
+        <section id="tab-issuesboard" role="tabpanel" aria-labelledby="tabbtn-issuesboard"><div id="issuesboard"></div></section>
         <section id="tab-issues" role="tabpanel" aria-labelledby="tabbtn-issues"><div id="issues"></div></section>
         <section id="tab-pulls" role="tabpanel" aria-labelledby="tabbtn-pulls"><div id="pulls"></div></section>
         <section id="tab-mine" role="tabpanel" aria-labelledby="tabbtn-mine"><div id="mine"></div></section>
@@ -2546,7 +2549,7 @@ class GitHubPanel extends HTMLElement {
       tabs: ".tabs",
       tab: ".tab:not([hidden])",
       key: (b) => b.dataset.tab,
-      icons: { repos: I.code, owned: I.account, myissues: I.issue, projects: I.code, issues: I.issue, pulls: I.pr, mine: I.account, branches: I.branch, create: I.plus, settings: I.cog },
+      icons: { repos: I.code, owned: I.account, myissues: I.issue, issuesboard: I.issue, issues: I.issue, pulls: I.pr, mine: I.account, branches: I.branch, create: I.plus, settings: I.cog },
       badge: ".badge",
       name: ".topbar .bname",
       sub: ".topbar .bsub",
@@ -3791,6 +3794,7 @@ class GitHubPanelMine {
     }
     const pulls = this._mine.pulls || [];
     const notes = [];
+    for (const warning of [this._mine.pat_error, this._mine.oauth_error, this._mine.pat_truncated ? "Some private pull requests may be missing." : null].filter(Boolean)) notes.push(`<div class="note" role="status">${esc(warning)}</div>`);
     if (this._mine.error) notes.push(`<div class="note bad" role="status">${esc(this._t("items_error", { error: this._mine.error }))}</div>`);
     host.innerHTML = `
       ${top({ tone: this._mine.error ? "bad" : pulls.length ? "" : "muted", text: this._t("open_n", { n: pulls.length }) }, this._fetchedLine(this._mine),
@@ -3857,111 +3861,141 @@ class GitHubPanelMyIssues {
 githubPanelMixin(GitHubPanel, GitHubPanelMyIssues);
 
 const BOARD_COPY = {
-  en: { board: "Board", table: "Table", list: "List", scope: "Read-only preview: authorized open issues only. Closed issues, drafts, PRs and archived items are excluded.", search: "Search project", status: "Status", priority: "Priority", repo: "Repository", label: "Label", state: "Issue state", all: "All", open: "Open", closed: "Closed", issue: "Issue", unassigned: "No status", empty: "No matching issues", unavailable: "Could not read the project.", setup: "Configure a Projects token and project number in GitHub Card settings.", denied: "Administrator access required.", limited: "Some items are hidden or outside this preview.", hidden: "Hidden", omitted: "Other items", link: "Open project on GitHub", refresh: "Refresh", clear: "Clear filters", updated: "Updated", iteration: "Iteration", date: "Target date", package: "Package" },
-  pl: { board: "Tablica", table: "Tabela", list: "Lista", scope: "Podgląd tylko do odczytu: wyłącznie dostępne otwarte zgłoszenia. Bez zamkniętych, szkiców, PR i archiwalnych elementów.", search: "Szukaj w projekcie", status: "Status", priority: "Priorytet", repo: "Repozytorium", label: "Etykieta", state: "Stan zgłoszenia", all: "Wszystkie", open: "Otwarte", closed: "Zamknięte", issue: "Zgłoszenie", unassigned: "Bez statusu", empty: "Brak pasujących zgłoszeń", unavailable: "Nie udało się odczytać projektu.", setup: "Skonfiguruj token Projects i numer projektu w ustawieniach integracji GitHub Card.", denied: "Wymagany dostęp administratora.", limited: "Część elementów jest ukryta lub poza zakresem podglądu.", hidden: "Ukryte", omitted: "Pozostałe elementy", link: "Otwórz projekt na GitHubie", refresh: "Odśwież", clear: "Wyczyść filtry", updated: "Aktualizacja", iteration: "Iteracja", date: "Termin", package: "Pakiet" },
+ en: {board:"Board",table:"Table",list:"List",search:"Search issues",status:"Group",prefix:"Label prefix",priority:"Priority",saveError:"Could not save prefix.",repo:"Repository",label:"Label",all:"All",issue:"Issue",unassigned:"No matching label",conflict:"Conflicting labels",empty:"No matching issues",unavailable:"Could not load issues.",denied:"Administrator access required.",limited:"Some results may be missing (API limits or access).",refresh:"Refresh",clear:"Clear filters",title:"Issues Board"},
+ pl: {board:"Tablica",table:"Tabela",list:"Lista",search:"Szukaj zgłoszeń",status:"Grupa",prefix:"Prefiks etykiety",priority:"Priorytet",saveError:"Nie udało się zapisać prefiksu.",repo:"Repozytorium",label:"Etykieta",all:"Wszystkie",issue:"Zgłoszenie",unassigned:"Bez pasującej etykiety",conflict:"Sprzeczne etykiety",empty:"Brak pasujących zgłoszeń",unavailable:"Nie udało się pobrać zgłoszeń.",denied:"Wymagany dostęp administratora.",limited:"Część wyników może być niedostępna (limity API lub uprawnienia).",refresh:"Odśwież",clear:"Wyczyść filtry",title:"Issues Board"}
 };
-const boardValue = (row, key) => typeof row.project?.[key] === "string" ? row.project[key] : "";
+const boardValue = (row, key) => labelGroup(row, key);
 const boardLabels = (row) => (Array.isArray(row.labels) ? row.labels : []).map((label) => String(label?.name || "")).filter(Boolean);
-const boardName = /^[A-Za-z0-9_.-]+$/;
+const normalizePrefix = (value) => {
+  const prefix = String(value ?? "status").trim().replace(/:$/, "").toLowerCase();
+  return /^[a-z0-9][a-z0-9_.-]{0,39}$/.test(prefix) ? prefix : "status";
+};
+const labelGroup = (row, prefix) => {
+  const start = normalizePrefix(prefix) + ":";
+  const values = [...new Set(boardLabels(row).filter(name => name.toLowerCase().startsWith(start)).map(name => name.slice(start.length).trim()).filter(Boolean))];
+  return values.length > 1 ? "__label_conflict__" : values[0] || "";
+};
+const defaultStatusOrder = ["backlog","analysis","ready","in-progress","testing","blocked","done"];
 const boardIssueName = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
-function projectBoardOrder(values, configured = []) {
+function issueBoardOrder(values, configured = []) {
   const rank = new Map((Array.isArray(configured) ? configured : []).map((name, i) => [name, i]));
   return [...new Set(values)].sort((a, b) => a === b ? 0 : !a ? 1 : !b ? -1 :
     (rank.get(a) ?? Infinity) === (rank.get(b) ?? Infinity) ? a.localeCompare(b) : (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity));
 }
-function projectBoardFilter(rows, filters = {}) {
+function issueBoardFilter(rows, filters = {}, prefix = "status") {
   const search = String(filters.search || "").trim().toLowerCase();
   return rows.filter((row) => (!filters.repo || filters.repo === row.repo)
-    && (!filters.status || filters.status === boardValue(row, "status"))
+    && (!filters.status || filters.status === boardValue(row, prefix))
     && (!filters.priority || filters.priority === boardValue(row, "priority"))
     && (!filters.label || boardLabels(row).includes(filters.label))
-    && (!filters.state || filters.state === row.state)
-    && (!search || [row.title, row.repo, "#" + row.number, ...boardLabels(row), ...Object.values(row.project || {})].join(" ").toLowerCase().includes(search)));
+    && (!search || [row.title, row.repo, "#" + row.number, ...boardLabels(row)].join(" ").toLowerCase().includes(search)));
 }
 
-class GitHubPanelProjects {
-  _clearProjectBoard() {
-    this._projectBoardSeq = (this._projectBoardSeq || 0) + 1;
-    this._projectBoard = null;
-    this._projectBoardBusy = false;
-    this._projectBoardFilters = {};
-    this._renderProjectBoard();
-  }
-
-  async _loadProjectBoard() {
-    if (this._hass?.user?.is_admin !== true || this._tab !== "projects") return;
-    const seq = (this._projectBoardSeq = (this._projectBoardSeq || 0) + 1);
-    this._projectBoardBusy = true;
-    this._projectBoard = null;
-    this._renderProjectBoard();
+class GitHubPanelIssuesBoard {
+  async _saveBoardPrefix(value) {
+    if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard") return;
+    const prefix = normalizePrefix(value);
+    const hass = this._hass;
+    const identity = hass.user.id;
+    this._boardPrefix = prefix;
+    this._boardPrefixError = false;
+    this._issueBoardFilters = {};
+    this._renderIssueBoard();
     try {
-      const result = await this._hass.callWS({ type: "github_card/project_board" });
-      if (seq !== this._projectBoardSeq || this._tab !== "projects" || this._hass?.user?.is_admin !== true) return;
-      this._projectBoard = result;
+      const result = await hass.callWS({type:"github_card/update_settings", issue_board_prefix:prefix});
+      if (!result?.ok) throw new Error("not_saved");
+      if (this._hass?.user?.id !== identity || this._hass?.user?.is_admin !== true) return;
+      this._settings = result.settings;
     } catch {
-      if (seq !== this._projectBoardSeq || this._tab !== "projects" || this._hass?.user?.is_admin !== true) return;
-      this._projectBoard = { configured: true, error: "cannot_connect", issues: [] };
+      if (this._hass?.user?.id !== identity || this._hass?.user?.is_admin !== true) return;
+      this._boardPrefixError = true;
     }
-    this._projectBoardBusy = false;
-    this._renderProjectBoard();
+    if (this._tab === "issuesboard") this._renderIssueBoard();
   }
 
-  _renderProjectBoard() {
-    const host = this.shadowRoot?.getElementById?.("projects");
+  _clearIssueBoard() {
+    this._issueBoardSeq = (this._issueBoardSeq || 0) + 1;
+    this._issueBoard = null;
+    this._issueBoardBusy = false;
+    this._issueBoardFilters = {};
+    this._renderIssueBoard();
+  }
+
+  async _loadIssueBoard() {
+    if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard") return;
+    const seq = (this._issueBoardSeq = (this._issueBoardSeq || 0) + 1);
+    this._issueBoardBusy = true;
+    this._issueBoard = null;
+    this._renderIssueBoard();
+    try {
+      const result = await this._hass.callWS({ type: "github_card/dashboard_issues", repository: "", refresh: true, include_catalog: true });
+      if (seq !== this._issueBoardSeq || this._tab !== "issuesboard" || this._hass?.user?.is_admin !== true) return;
+      this._issueBoard = result;
+    } catch {
+      if (seq !== this._issueBoardSeq || this._tab !== "issuesboard" || this._hass?.user?.is_admin !== true) return;
+      this._issueBoard = { error: "cannot_connect", issues: [] };
+    }
+    this._issueBoardBusy = false;
+    this._renderIssueBoard();
+  }
+
+  _renderIssueBoard() {
+    const host = this.shadowRoot?.getElementById?.("issuesboard");
     if (!host) return;
     const esc = githubPanelEsc;
     const s = BOARD_COPY[this._lang()] || BOARD_COPY.en;
-    const data = this._projectBoard;
+    const data = this._issueBoard;
     const admin = this._hass?.user?.is_admin === true;
     if (!admin) { host.innerHTML = `<div class="card cbody">${esc(s.denied)}</div>`; return; }
-    if (this._projectBoardBusy || !data) { host.innerHTML = `<div class="card cbody">${esc(this._t("loading"))}</div>`; return; }
-    const filters = this._projectBoardFilters ||= {};
-    const all = (Array.isArray(data.issues) ? data.issues : []).filter((row) => row && row.state === "OPEN" && boardIssueName.test(row.repo || "") && Number.isSafeInteger(row.number) && row.number > 0);
-    const mode = ["table", "list"].includes(this._projectBoardMode) ? this._projectBoardMode : "board";
+    if (this._issueBoardBusy || !data) { host.innerHTML = `<div class="card cbody">${esc(this._t("loading"))}</div>`; return; }
+    const filters = this._issueBoardFilters ||= {};
+    const prefix = normalizePrefix(this._boardPrefix ?? this._settings?.issue_board_prefix);
+    const groupName = value => value === "__label_conflict__" ? s.conflict : value || s.unassigned;
+    const all = (!data.error && Array.isArray(data.issues) ? data.issues : []).filter((row) => row && (!row.state || row.state === "OPEN") && boardIssueName.test(row.repo || "") && Number.isSafeInteger(row.number) && row.number > 0);
+    const mode = ["table", "list"].includes(this._issueBoardMode) ? this._issueBoardMode : "board";
+    const catalogLabels = Object.entries(data.error ? {} : data.label_catalog || {}).filter(([repo]) => !filters.repo || filters.repo === repo).flatMap(([, labels]) => Array.isArray(labels) ? labels : []);
+    const catalogGroups = catalogLabels.map(label => labelGroup({labels:[label]}, prefix)).filter(Boolean);
     const choices = {
-      repo: projectBoardOrder(all.map((row) => row.repo)),
-      status: projectBoardOrder([...(Array.isArray(data.status_order) ? data.status_order.filter((x) => typeof x === "string" && x) : []), ...all.map((row) => boardValue(row, "status")).filter(Boolean)], data.status_order),
-      priority: projectBoardOrder(all.map((row) => boardValue(row, "priority")).filter(Boolean), data.priority_order),
-      label: projectBoardOrder(all.flatMap(boardLabels)),
+      repo: issueBoardOrder(all.map((row) => row.repo)),
+      status: issueBoardOrder([...catalogGroups, ...all.map((row) => boardValue(row, prefix)).filter(Boolean)], prefix === "status" ? defaultStatusOrder : []),
+      priority: issueBoardOrder(all.map((row) => boardValue(row, "priority")).filter(Boolean), ["critical","high","normal","low"]),
+      label: issueBoardOrder(all.flatMap(boardLabels)),
     };
     if (!data.error) for (const key of Object.keys(choices)) {
       if (filters[key] && !choices[key].includes(filters[key])) delete filters[key];
     }
-    const rows = projectBoardFilter(all, filters);
+    const rows = issueBoardFilter(all, filters, prefix);
     const dropdown = (key, title, values) => `<label class="pb-filter"><span>${esc(title)}</span><select data-pb-filter="${key}"><option value="">${esc(s.all)}</option>${values.map(([value, name]) => `<option value="${esc(value)}"${filters[key] === value ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
-    const option = (key, title) => dropdown(key, title, choices[key].map((value) => [value, value]));
-    const projectUrl = boardName.test(data.owner || "") && Number.isSafeInteger(data.number) && data.number > 0
-      ? "https://github.com/users/" + encodeURIComponent(data.owner) + "/projects/" + data.number : "";
-    const header = `<div class="card cbody pb-header"><div class="pb-title"><h2>${esc(data.title || this._t("projects"))}</h2><span>${rows.length}/${all.length}</span><span class="grow"></span>
-      ${projectUrl ? `<a class="act quiet" href="${esc(projectUrl)}" target="_blank" rel="noopener noreferrer">${esc(s.link)}</a>` : ""}
+    const option = (key, title) => dropdown(key, title, choices[key].map((value) => [value, key === "status" ? groupName(value) : value]));
+    const header = `<div class="card cbody pb-header"><div class="pb-title"><h2>${esc(s.title)}</h2><span>${rows.length}/${Math.max(all.length, Number(data.total) || 0)}</span><span class="grow"></span>
       <button class="act quiet" data-pb-refresh>${githubPanelIcon("refresh")}${esc(s.refresh)}</button></div>
-      ${data.configured && !data.error ? `<div class="pb-filters"><label class="pb-filter"><span>${esc(s.search)}</span><input type="search" data-pb-filter="search" value="${esc(filters.search || "")}"></label>
-      ${option("repo", s.repo)}${option("status", s.status)}${option("priority", s.priority)}${option("label", s.label)}
+      ${!data.error ? `<div class="pb-filters"><label class="pb-filter"><span>${esc(s.search)}</span><input type="search" data-pb-filter="search" value="${esc(filters.search || "")}"></label>
+      <label class="pb-filter"><span>${esc(s.prefix)}</span><input data-pb-prefix value="${esc(prefix)}" maxlength="40"></label>${option("repo", s.repo)}${option("status", s.status)}${option("priority", s.priority)}${option("label", s.label)}
       <button class="act quiet" data-pb-clear>${esc(s.clear)}</button></div>
       <div class="pb-modes"><button class="act quiet" data-pb-mode="board" aria-pressed="${mode === "board"}">${esc(s.board)}</button><button class="act quiet" data-pb-mode="table" aria-pressed="${mode === "table"}">${esc(s.table)}</button><button class="act quiet" data-pb-mode="list" aria-pressed="${mode === "list"}">${esc(s.list)}</button></div>` : ""}
-      ${data.configured && !data.error ? `<p class="note">${esc(s.scope)}</p>` : ""}${data.hidden || data.omitted ? `<p class="note">${esc(s.limited)} ${esc(s.hidden)}: ${Number(data.hidden) || 0} · ${esc(s.omitted)}: ${Number(data.omitted) || 0}</p>` : ""}</div>`;
+      ${this._boardPrefixError ? `<p role="status" class="note">${esc(s.saveError)}</p>` : ""}${data.warning || data.truncated || data.catalog_limited || Number(data.total) > all.length ? `<p class="note">${esc(s.limited)}</p>` : ""}</div>`;
     const link = (row) => "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
     const labels = (row) => boardLabels(row).map((label) => `<span class="pb-tag">${esc(label)}</span>`).join("");
-    const fields = (row) => [["priority", s.priority], ["iteration", s.iteration], ["target_date", s.date], ["package", s.package]].map(([key, title]) => boardValue(row, key) ? `<span class="pb-tag">${esc(title)}: ${esc(boardValue(row, key))}</span>` : "").join("");
-    const tile = (row) => `<a class="pb-item" href="${esc(link(row))}" target="_blank" rel="noopener noreferrer"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number} · ${esc(boardValue(row, "status") || s.unassigned)}</small><div class="pb-tags">${fields(row)}${labels(row)}</div></a>`;
-    const configured = Array.isArray(data.status_order) ? data.status_order.filter((x) => typeof x === "string" && x) : [];
-    const statuses = projectBoardOrder([...(filters.status ? [filters.status] : configured), ...rows.map((row) => boardValue(row, "status"))], configured);
+    const tile = (row) => `<a class="pb-item" href="${esc(link(row))}" target="_blank" rel="noopener noreferrer"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number} · ${esc(groupName(boardValue(row, prefix)))}</small><div class="pb-tags">${labels(row)}</div></a>`;
+    const configured = prefix === "status" ? defaultStatusOrder : [];
+    const statuses = issueBoardOrder([...(filters.status ? [filters.status] : [...catalogGroups, ...all.filter(row => !filters.repo || row.repo === filters.repo).map(row => boardValue(row, prefix))]), ...rows.map((row) => boardValue(row, prefix))], configured);
     const board = `<div class="pb-board">${statuses.map((status) => {
-      const group = rows.filter((row) => boardValue(row, "status") === status);
-      return `<section class="pb-lane"><h3>${esc(status || s.unassigned)} <span>${group.length}</span></h3>${group.map(tile).join("")}</section>`;
+      const group = rows.filter((row) => boardValue(row, prefix) === status);
+      return `<section class="pb-lane"><h3>${esc(groupName(status))} <span>${group.length}</span></h3>${group.map(tile).join("")}</section>`;
     }).join("")}</div>`;
     const list = `<div class="card cbody pb-list">${rows.map(tile).join("")}</div>`;
-    const table = `<div class="card pb-table"><table><thead><tr>${[s.issue, s.status, s.priority, s.iteration, s.date, s.package, s.label].map((title) => `<th>${esc(title)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr><td><a href="${esc(link(row))}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${esc(row.repo)} #${row.number}</small></td><td>${esc(boardValue(row, "status") || "—")}</td><td>${esc(boardValue(row, "priority") || "—")}</td><td>${esc(boardValue(row, "iteration") || "—")}</td><td>${esc(boardValue(row, "target_date") || "—")}</td><td>${esc(boardValue(row, "package") || "—")}</td><td><div class="pb-tags">${labels(row)}</div></td></tr>`).join("")}</tbody></table></div>`;
-    host.innerHTML = header + (!data.configured ? `<div class="card cbody">${esc(s.setup)}</div>` : data.error ? `<div class="card cbody">${esc(s.unavailable)} (${esc(data.error)})</div>` : (rows.length || (mode === "board" && statuses.length) ? (mode === "board" ? board : mode === "list" ? list : table) : `<div class="card cbody">${esc(s.empty)}</div>`));
-    host.querySelector("[data-pb-refresh]")?.addEventListener("click", () => this._loadProjectBoard());
-    host.querySelector("[data-pb-clear]")?.addEventListener("click", () => { this._projectBoardFilters = {}; this._renderProjectBoard(); });
-    for (const control of host.querySelectorAll?.("[data-pb-filter]") || []) control.addEventListener("change", () => { filters[control.dataset.pbFilter] = control.value; this._renderProjectBoard(); });
-    for (const control of host.querySelectorAll?.("[data-pb-mode]") || []) control.addEventListener("click", () => { this._projectBoardMode = control.dataset.pbMode; this._renderProjectBoard(); });
+    const table = `<div class="card pb-table"><table><thead><tr>${[s.issue, s.status, s.priority, s.label].map((title) => `<th>${esc(title)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr><td><a href="${esc(link(row))}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${esc(row.repo)} #${row.number}</small></td><td>${esc(groupName(boardValue(row, prefix)))}</td><td>${esc(boardValue(row, "priority") || "—")}</td><td><div class="pb-tags">${labels(row)}</div></td></tr>`).join("")}</tbody></table></div>`;
+    host.innerHTML = header + (data.error ? `<div class="card cbody">${esc(s.unavailable)} (${esc(data.error)})</div>` : (rows.length || (mode === "board" && statuses.length) ? (mode === "board" ? board : mode === "list" ? list : table) : `<div class="card cbody">${esc(s.empty)}</div>`));
+    host.querySelector("[data-pb-prefix]")?.addEventListener("change", (event) => this._saveBoardPrefix(event.target.value));
+    host.querySelector("[data-pb-refresh]")?.addEventListener("click", () => this._loadIssueBoard());
+    host.querySelector("[data-pb-clear]")?.addEventListener("click", () => { this._issueBoardFilters = {}; this._renderIssueBoard(); });
+    for (const control of host.querySelectorAll?.("[data-pb-filter]") || []) control.addEventListener("change", () => { filters[control.dataset.pbFilter] = control.value; this._renderIssueBoard(); });
+    for (const control of host.querySelectorAll?.("[data-pb-mode]") || []) control.addEventListener("click", () => { this._issueBoardMode = control.dataset.pbMode; this._renderIssueBoard(); });
   }
 }
 
-githubPanelMixin(GitHubPanel, GitHubPanelProjects);
+githubPanelMixin(GitHubPanel, GitHubPanelIssuesBoard);
 
 // Branches tab: the old branches of your repositories, and deleting them with gh.
 // Its methods join GitHubPanel (githubPanelMixin): the panel stays one element, split per tab for reading.
