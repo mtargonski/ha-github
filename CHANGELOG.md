@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.3 - 2026-12-16
+
+### Fork preview
+- Add an administrator-only GitHub Issues Lovelace card with repository filtering, a visual editor, labels, links, periodic refresh while visible, and private PAT support.
+
 ## 2.27.4-dev.2 - 2026-12-16
 
 ### Fork preview
