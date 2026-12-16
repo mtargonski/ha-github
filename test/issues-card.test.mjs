@@ -76,3 +76,31 @@ test("refresh failure clears previous private data", async () => {
   assert.doesNotMatch(c.shadowRoot.innerHTML, /owner\/private|secret transport error/);
   c.disconnectedCallback();
 });
+
+
+test("projects metadata is escaped, grouped, and redaction is shown without hiding issues", async () => {
+  const c = card(async () => ({
+    issues: [{ ...row, project: { status: "<In Progress>", priority: "High" } }, { ...row, number: 8 }],
+    total: 2, project: { configured: true, matched: 1, redacted: 1 },
+  }));
+  c._config.group_by_status = true;
+  await c._load();
+  assert.match(c.shadowRoot.innerHTML, /&lt;In Progress&gt;/);
+  assert.match(c.shadowRoot.innerHTML, /Priorytet: High/);
+  assert.match(c.shadowRoot.innerHTML, /Brak dostępnego statusu/);
+  assert.match(c.shadowRoot.innerHTML, /GitHub ukrył elementy projektu/);
+  assert.match(c.shadowRoot.innerHTML, /Dopasowania w projekcie: 1/);
+  assert.equal(c._rows.length, 2);
+  c.disconnectedCallback();
+  assert.equal(c._project, null);
+});
+
+test("project permission failure does not hide repository issues", async () => {
+  const c = card(async () => ({
+    issues: [row], total: 1, project: { configured: true, error: "project_access" },
+  }));
+  await c._load();
+  assert.equal(c._rows.length, 1);
+  assert.match(c.shadowRoot.innerHTML, /Dane projektu niedostępne/);
+  c.disconnectedCallback();
+});
