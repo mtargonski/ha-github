@@ -61,3 +61,7 @@ The existing Issues card automatically displays actual Status/Priority fields wh
 PL: utwórz drugi Classic PAT wyłącznie z read:project. W rekonfiguracji pozostaw pole dotychczasowego PAT puste (zachowuje wartość), wprowadź drugi token oraz numer projektu z URL. Statusy i priorytety pojawią się w istniejącej karcie, jeśli GitHub zwróci identyfikatory prywatnych Issues. Jeśli API je ukryje, karta pokaże diagnostykę, a zgłoszenia nadal będą działały. Rollback: usuń konfigurację Projects osobnym przełącznikiem, unieważnij drugi token i w razie potrzeby przywróć dev.3 (2078803ac5cff21a614d8b85488dd234067f7711) z backupu HA.
 
 References: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens ; https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects
+
+## Iteration 4.1 (2.27.4-dev.4.1)
+
+The initial live test with read:project alone returned zero matches and redacted private issues. The validator now requires read:project or project, and accepts additional scopes. For the next test use a separate short-lived classic PAT with read:project and repo. Warning: repo grants broad read/write access to private repositories accessible to the account, even though the integration sends only read queries. Keep the existing fine-grained PAT unchanged. The older restriction documented in iteration 4 no longer applies. If the test fails, revoke the temporary token and retain the working Issues card. No project mutation has been added.
