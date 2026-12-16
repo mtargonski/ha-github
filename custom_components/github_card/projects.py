@@ -70,9 +70,9 @@ async def _page(
         ) as response:
             if response.status != 200:
                 raise ValueError("project_access")
-            # Refuse a classic token that grants repository access or project writes.
+            # Require project read access; additional scopes do not alter our read-only queries.
             scopes = {scope.strip() for scope in response.headers.get("X-OAuth-Scopes", "").split(",")}
-            if scopes - {"", "read:project"}:
+            if not scopes.intersection({"read:project", "project"}):
                 raise ValueError("project_scope")
             body = await response.json()
         if not isinstance(body, dict) or body.get("errors"):
