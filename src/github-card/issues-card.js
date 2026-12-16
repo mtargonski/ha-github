@@ -41,7 +41,7 @@ export function issueFilterRows(rows, filters = {}, priorityOrder = [], sortPrio
     if (filters.status && issueValue(row, "status") !== filters.status) return false;
     if (filters.priority && issueValue(row, "priority") !== filters.priority) return false;
     if (filters.area && !issueAreas(row).includes(filters.area)) return false;
-    return !query || [row.title, row.repo, "#" + row.number, ...((row.labels || []).map((label) => label?.name)), ...Object.values(row.project || {})].join(" ").toLowerCase().includes(query);
+    return !query || [row.title, row.repo, "#" + row.number, ...(Array.isArray(row.labels) ? row.labels.map((label) => label?.name) : []), ...Object.values(row.project || {})].join(" ").toLowerCase().includes(query);
   });
   if (sortPriority) {
     const ranks = new Map(issueOrder(result.map((row) => issueValue(row, "priority")), priorityOrder).map((value, i) => [value, i]));
@@ -209,6 +209,13 @@ export class GitHubIssuesCard extends HTMLElement {
     const title = esc((admin && config.title) || s.title);
     const allRows = admin ? this._rows : [];
     const project = admin ? this._project : null;
+    // On successful refresh drop filters whose values are no longer available.
+    if (admin && this._loaded && !this._busy && !this._error) {
+      for (const key of ["status", "priority", "area"]) {
+        const values = key === "area" ? allRows.flatMap(issueAreas) : allRows.map((row) => issueValue(row, key));
+        if (this._filters[key] && !values.includes(this._filters[key])) delete this._filters[key];
+      }
+    }
     const filtered = issueFilterRows(allRows, this._filters, project?.priority_order, config.sort_by_priority);
     const rows = filtered.slice(0, config.max_issues);
     const hasFilters = Object.values(this._filters).some(Boolean);
