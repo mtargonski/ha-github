@@ -15,10 +15,12 @@ class GitHubPanelOwned {
   async _loadOwned(refresh = false) {
     if (!this._hass) return;
     if (!refresh && !this._ownedTodo) this._loadOwnedTodo();
+    const seq = (this._ownedSeq = (this._ownedSeq || 0) + 1);
     this._ownedBusy = true;
     this._renderOwned();
     try {
       const result = await this._hass.callWS({ type: "github_card/owned", refresh });
+      if (this._ownedSeq !== seq) return;
       if (result.error && !result.pat_enabled && !this._owned?.pat_enabled) throw result.error;
       // Private results are never retained across refreshes or a credential change.
       if (result.pat_enabled || this._owned?.pat_enabled) {
@@ -31,6 +33,7 @@ class GitHubPanelOwned {
         this._loadRepoItems(this._ownedOpen, true);
       }
     } catch (err) {
+      if (this._ownedSeq !== seq) return;
       const rows = this._owned?.repositories || [];
       for (const row of rows) {
         if (row.pat_only) this._repoItems.delete(row.name);
@@ -46,8 +49,10 @@ class GitHubPanelOwned {
   _ownedHandleHtml() {
     const t = this._ownedTodo;
     if (!t || t.busy) return "";
-    if (t.error) return `<div class="card list"><div class="note bad" role="status">${githubPanelEsc(this._t("items_error", { error: t.error }))}</div></div>`;
-    return this._handleCardHtml(this._ownedPulls(), GITHUB_PANEL_OWNED_TODO, "copy-owned-handle", "nothing_to_handle_owned");
+    const errors = [...new Set([t.error, t.oauth_error, t.pat_error && `PAT: ${t.pat_error}`].filter(Boolean))];
+    const notes = errors.map((error) => `<div class="note bad" role="status">${githubPanelEsc(this._t("items_error", { error }))}</div>`).join("");
+    const list = t.error && !t.pulls?.length ? "" : this._handleCardHtml(this._ownedPulls(), GITHUB_PANEL_OWNED_TODO, "copy-owned-handle", "nothing_to_handle_owned");
+    return notes + list;
   }
 
   /** To handle's items without the issues (in My issues). */
@@ -64,10 +69,14 @@ class GitHubPanelOwned {
   /** Load To handle of My repositories (cached by the integration a few minutes; `refresh` asks GitHub again). */
   async _loadOwnedTodo(refresh = false) {
     if (!this._hass) return;
+    const seq = (this._ownedTodoSeq = (this._ownedTodoSeq || 0) + 1);
     this._ownedTodo = { ...(this._ownedTodo || {}), busy: !this._ownedTodo?.fetched_at };
     try {
-      this._ownedTodo = await this._hass.callWS({ type: "github_card/owned_todo", refresh });
+      const result = await this._hass.callWS({ type: "github_card/owned_todo", refresh });
+      if (this._ownedTodoSeq !== seq) return;
+      this._ownedTodo = result;
     } catch (err) {
+      if (this._ownedTodoSeq !== seq) return;
       this._ownedTodo = { issues: [], pulls: [], error: this._errorText(err) };
     }
     const slot = this.shadowRoot?.getElementById?.("owned-handle");
@@ -264,7 +273,7 @@ class GitHubPanelOwned {
       this._repoItems.clear();
       this._loadOwned(true);
       this._loadOwnedTodo(true);
-      if (this._ownedOpen) this._loadRepoItems(this._ownedOpen, true);
+      if (this._ownedOpen && !this._owned?.repositories?.find((row) => row.name === this._ownedOpen)?.pat_only) this._loadRepoItems(this._ownedOpen, true);
     });
     const search = host.querySelector("input[data-owned-search]");
     search?.addEventListener("input", () => {
