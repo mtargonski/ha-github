@@ -243,8 +243,11 @@ def merge_todo(public: Items, private: PrivateOwned) -> dict[str, Any]:
     # The My issues tab uses the displayed list length.
     result["totals"] = {
         owner or private.login or "account": {
-            "issues": len(result["issues"]),
-            "pulls": len(result["pulls"]),
+            kind: max(
+                len(result[kind]),
+                sum(counts.get(kind, 0) for counts in public.totals.values()),
+            )
+            for kind in ("issues", "pulls")
         }
     }
     result["pat_truncated"] = any(
