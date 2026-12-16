@@ -7,7 +7,7 @@
       },
       "reconfigure": {
         "title": "GitHub authentication",
-        "description": "Blank token fields preserve stored credentials. Select the corresponding removal option to delete a token. Projects: separate classic PAT with read:project and project number from its GitHub URL. Zero means not configured.",
+        "description": "Blank token fields preserve stored credentials. Projects: classic PAT with read:project (or project). Additional scopes are accepted; repo may be needed to identify private issues and grants broad access. The integration uses read-only Projects queries. Enter the project number from its GitHub URL.",
         "data": {
           "personal_access_token": "Personal access token",
           "remove_pat": "Remove repository token",
@@ -29,7 +29,7 @@
       "project_account_mismatch": "Both tokens must belong to the same account.",
       "project_token_type": "A classic PAT (ghp_) is required.",
       "project_access": "Project access denied. Check number and read:project.",
-      "project_scope": "Use a token with read:project only, without additional scopes."
+      "project_scope": "The token must include read:project or project."
     }
   },
   "services": {
