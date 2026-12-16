@@ -27,10 +27,10 @@
  *   notifications, and the title bar hidden (the tabs and the menu button stay).
  */
 
-const GITHUB_PANEL_VERSION = "2.27.4-dev.6.1";
+const GITHUB_PANEL_VERSION = "2.27.4-dev.7";
 // No Activity tab since 2.3.0: the Repositories tab shows the same; /github-config/activity opens Repositories.
 // Your own first (repositories, issues, pull requests), then the followed repositories of other accounts and theirs
-const GITHUB_PANEL_TABS = ["owned", "myissues", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
+const GITHUB_PANEL_TABS = ["owned", "myissues", "projects", "mine", "repos", "issues", "pulls", "branches", "create", "settings"];
 // The tab of the base address (/github-config), the first one
 const GITHUB_PANEL_HOME = "owned";
 // Upper bound of the minimum age of the Branches tab, in days (kept in step with const.py)
@@ -1863,6 +1863,33 @@ const GITHUB_PANEL_STYLE = `
        counters as small pills, pill buttons, the project's purple as accent ── */
     :host { --gh-sec:color-mix(in srgb, var(--primary-text-color) 6%, var(--card-background-color, #fff)); --gh-ink:color-mix(in srgb, var(--gh-accent) 70%, var(--primary-text-color)); }
     main { max-width:1180px; }
+    main.projects-wide { max-width:none; width:100%; min-width:0; }
+    #projects { min-width:0; }
+    .pb-header { margin-bottom:16px; }
+    .pb-title { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+    .pb-title h2 { margin:0; font-size:20px; }
+    .pb-filters { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin:16px 0; }
+    .pb-filter { display:grid; gap:4px; min-width:110px; flex:1; font-size:12px; }
+    .pb-filter input,.pb-filter select { box-sizing:border-box; width:100%; min-width:0; font:inherit; font-size:14px; color:var(--primary-text-color); background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px; }
+    .pb-modes { display:flex; gap:8px; }
+    .pb-modes [aria-pressed=true] { border-color:var(--gh-accent); color:var(--gh-accent); font-weight:600; }
+    .pb-board { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(240px,1fr); gap:12px; overflow-x:auto; padding-bottom:12px; align-items:start; }
+    .pb-lane { background:var(--secondary-background-color); border:1px solid var(--divider-color); border-radius:12px; padding:10px; min-width:0; }
+    .pb-lane h3 { margin:0 0 12px; display:flex; gap:8px; align-items:center; font-size:15px; }
+    .pb-lane h3 span { color:var(--secondary-text-color); font-weight:400; }
+    .pb-item { display:grid; gap:6px; background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:11px; margin:0 0 8px; text-decoration:none; color:var(--primary-text-color); overflow-wrap:anywhere; }
+    .pb-item:hover { border-color:var(--gh-accent); }
+    .pb-item small,.pb-table small { display:block; font-size:11px; color:var(--secondary-text-color); }
+    .pb-tags { display:flex; flex-wrap:wrap; gap:4px; }
+    .pb-tag { font-size:11px; padding:2px 6px; border:1px solid var(--divider-color); border-radius:10px; overflow-wrap:anywhere; }
+    .pb-list { display:grid; gap:8px; min-width:0; }
+    .pb-list .pb-item { margin:0; }
+    .pb-table { overflow-x:auto; max-width:100%; }
+    .pb-table table { width:100%; border-collapse:collapse; text-align:left; font-size:13px; }
+    .pb-table th,.pb-table td { padding:10px; border-bottom:1px solid var(--divider-color); vertical-align:top; }
+    .pb-table td:first-child { min-width:200px; }
+    .pb-table a { color:var(--primary-text-color); font-weight:600; }
+    .pb-table th { color:var(--secondary-text-color); white-space:nowrap; }
     section > div { display:flex; flex-direction:column; gap:12px; }
     .card { background:var(--ha-card-background, var(--card-background-color, #fff)); border-radius:var(--ha-card-border-radius, 12px); overflow:hidden;
             border:var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, rgba(127,127,127,.2))); box-shadow:var(--ha-card-box-shadow, none); }
@@ -2148,11 +2175,16 @@ class GitHubPanel extends HTMLElement {
     haPanelContrast(this, hass);
     const first = !this._hass;
     const before = this._lang();
+    const identityChanged = this._hass?.user?.id !== hass?.user?.id || this._hass?.user?.is_admin !== hass?.user?.is_admin || this._hass?.connection !== hass?.connection;
     // Home Assistant sets hass on every state change of the house: the counters are redrawn only when a GitHub sensor
     // the panel shows changed, the top bar when the theme flips or its "updated … ago" line is 30 s old
     const counters = !first && this._watchedChanged(hass);
     const head = !first && (Boolean(hass?.themes?.darkMode) !== Boolean(this._hass?.themes?.darkMode) || Date.now() - (this._headAt || 0) > 30000);
     this._hass = hass;
+    if (identityChanged) {
+      this._clearProjectBoard();
+      if (!first && this._tab === "projects") this._loadProjectBoard();
+    }
     if (this._menu) this._menu.hass = hass;
     if (this._tabMenu) this._tabMenu.hass = hass;
     this._syncBare();
@@ -2168,6 +2200,7 @@ class GitHubPanel extends HTMLElement {
     this._watchConnection(true);
     // Back on the panel after a failed load: try again now.
     if (this._hass && this._failed) this._reload();
+    if (this._tab === "projects" && !this._projectBoard && !this._projectBoardBusy) this._loadProjectBoard();
   }
 
   disconnectedCallback() {
@@ -2175,6 +2208,7 @@ class GitHubPanel extends HTMLElement {
     this._fold = null;
     this._watchConnection(false);
     clearTimeout(this._retryTimer);
+    this._clearProjectBoard();
     if (this._unsub) {
       this._unsub.then((off) => off()).catch(() => {});
       this._unsub = null;
@@ -2194,7 +2228,7 @@ class GitHubPanel extends HTMLElement {
   _watchConnection(on) {
     const connection = this._hass?.connection;
     if (!connection?.addEventListener) return;
-    this._onReady ||= () => this._reload();
+    this._onReady ||= () => { this._reload(); if (this._tab === "projects") this._loadProjectBoard(); };
     connection.removeEventListener("ready", this._onReady);
     if (on) connection.addEventListener("ready", this._onReady);
   }
@@ -2239,6 +2273,7 @@ class GitHubPanel extends HTMLElement {
   }
 
   _t(key, vars = {}) {
+    if (key === "projects") return this._lang() === "pl" ? "Projekty" : "Projects";
     let text = GITHUB_PANEL_STRINGS[this._lang()][key] ?? GITHUB_PANEL_STRINGS.en[key] ?? key;
     for (const [k, v] of Object.entries(vars)) text = text.replace(`{${k}}`, () => (k === "error" ? this._errorText(v) : v));
     return text;
@@ -2262,6 +2297,8 @@ class GitHubPanel extends HTMLElement {
           if (!this._busy && changes.some((ev) => ev?.entry?.domain === "github")) this._load();
           if (changes.some((ev) => ev?.entry?.domain === "github_card")) {
             // Invalidate any outstanding admin requests when the PAT config changes.
+            this._clearProjectBoard();
+            if (this._tab === "projects") this._loadProjectBoard();
             this._ownedSeq = (this._ownedSeq || 0) + 1;
             this._ownedTodoSeq = (this._ownedTodoSeq || 0) + 1;
             for (const row of this._owned?.repositories || []) {
@@ -2408,8 +2445,11 @@ class GitHubPanel extends HTMLElement {
   }
 
   _showTab(tab, focus) {
+    const previous = this._tab;
     this._tab = tab;
     const root = this.shadowRoot;
+    root.querySelector?.("main")?.classList.toggle("projects-wide", tab === "projects");
+    if (previous === "projects" && tab !== "projects") this._clearProjectBoard();
     for (const button of root.querySelectorAll?.(".tab") || []) {
       const selected = button.dataset.tab === tab;
       button.classList.toggle("active", selected);
@@ -2427,6 +2467,10 @@ class GitHubPanel extends HTMLElement {
     if (tab === "mine" && !this._mine && !this._mineBusy) this._loadMine();
     if (tab === "branches" && !this._branches && !this._branchesBusy) this._loadBranches();
     if (tab === "owned" && !this._owned && !this._ownedBusy) this._loadOwned();
+    if (tab === "projects") {
+      if (!this._projectBoard && !this._projectBoardBusy) this._loadProjectBoard();
+      this._renderProjectBoard();
+    }
     if (tab === "myissues") {
       if (!this._ownedTodo) this._loadOwnedTodo();
       else this._renderMyIssues();
@@ -2452,6 +2496,7 @@ class GitHubPanel extends HTMLElement {
         <section id="tab-repos" role="tabpanel" aria-labelledby="tabbtn-repos"><div id="repos"></div></section>
         <section id="tab-owned" role="tabpanel" aria-labelledby="tabbtn-owned"><div id="owned"></div></section>
         <section id="tab-myissues" role="tabpanel" aria-labelledby="tabbtn-myissues"><div id="myissues"></div></section>
+        <section id="tab-projects" role="tabpanel" aria-labelledby="tabbtn-projects"><div id="projects"></div></section>
         <section id="tab-issues" role="tabpanel" aria-labelledby="tabbtn-issues"><div id="issues"></div></section>
         <section id="tab-pulls" role="tabpanel" aria-labelledby="tabbtn-pulls"><div id="pulls"></div></section>
         <section id="tab-mine" role="tabpanel" aria-labelledby="tabbtn-mine"><div id="mine"></div></section>
@@ -2501,7 +2546,7 @@ class GitHubPanel extends HTMLElement {
       tabs: ".tabs",
       tab: ".tab:not([hidden])",
       key: (b) => b.dataset.tab,
-      icons: { repos: I.code, owned: I.account, myissues: I.issue, issues: I.issue, pulls: I.pr, mine: I.account, branches: I.branch, create: I.plus, settings: I.cog },
+      icons: { repos: I.code, owned: I.account, myissues: I.issue, projects: I.code, issues: I.issue, pulls: I.pr, mine: I.account, branches: I.branch, create: I.plus, settings: I.cog },
       badge: ".badge",
       name: ".topbar .bname",
       sub: ".topbar .bsub",
@@ -3810,6 +3855,113 @@ class GitHubPanelMyIssues {
 }
 
 githubPanelMixin(GitHubPanel, GitHubPanelMyIssues);
+
+const BOARD_COPY = {
+  en: { board: "Board", table: "Table", list: "List", scope: "Read-only preview: authorized open issues only. Closed issues, drafts, PRs and archived items are excluded.", search: "Search project", status: "Status", priority: "Priority", repo: "Repository", label: "Label", state: "Issue state", all: "All", open: "Open", closed: "Closed", issue: "Issue", unassigned: "No status", empty: "No matching issues", unavailable: "Could not read the project.", setup: "Configure a Projects token and project number in GitHub Card settings.", denied: "Administrator access required.", limited: "Some items are hidden or outside this preview.", hidden: "Hidden", omitted: "Other items", link: "Open project on GitHub", refresh: "Refresh", clear: "Clear filters", updated: "Updated", iteration: "Iteration", date: "Target date", package: "Package" },
+  pl: { board: "Tablica", table: "Tabela", list: "Lista", scope: "Podgląd tylko do odczytu: wyłącznie dostępne otwarte zgłoszenia. Bez zamkniętych, szkiców, PR i archiwalnych elementów.", search: "Szukaj w projekcie", status: "Status", priority: "Priorytet", repo: "Repozytorium", label: "Etykieta", state: "Stan zgłoszenia", all: "Wszystkie", open: "Otwarte", closed: "Zamknięte", issue: "Zgłoszenie", unassigned: "Bez statusu", empty: "Brak pasujących zgłoszeń", unavailable: "Nie udało się odczytać projektu.", setup: "Skonfiguruj token Projects i numer projektu w ustawieniach integracji GitHub Card.", denied: "Wymagany dostęp administratora.", limited: "Część elementów jest ukryta lub poza zakresem podglądu.", hidden: "Ukryte", omitted: "Pozostałe elementy", link: "Otwórz projekt na GitHubie", refresh: "Odśwież", clear: "Wyczyść filtry", updated: "Aktualizacja", iteration: "Iteracja", date: "Termin", package: "Pakiet" },
+};
+const boardValue = (row, key) => typeof row.project?.[key] === "string" ? row.project[key] : "";
+const boardLabels = (row) => (Array.isArray(row.labels) ? row.labels : []).map((label) => String(label?.name || "")).filter(Boolean);
+const boardName = /^[A-Za-z0-9_.-]+$/;
+const boardIssueName = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+function projectBoardOrder(values, configured = []) {
+  const rank = new Map((Array.isArray(configured) ? configured : []).map((name, i) => [name, i]));
+  return [...new Set(values)].sort((a, b) => a === b ? 0 : !a ? 1 : !b ? -1 :
+    (rank.get(a) ?? Infinity) === (rank.get(b) ?? Infinity) ? a.localeCompare(b) : (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity));
+}
+function projectBoardFilter(rows, filters = {}) {
+  const search = String(filters.search || "").trim().toLowerCase();
+  return rows.filter((row) => (!filters.repo || filters.repo === row.repo)
+    && (!filters.status || filters.status === boardValue(row, "status"))
+    && (!filters.priority || filters.priority === boardValue(row, "priority"))
+    && (!filters.label || boardLabels(row).includes(filters.label))
+    && (!filters.state || filters.state === row.state)
+    && (!search || [row.title, row.repo, "#" + row.number, ...boardLabels(row), ...Object.values(row.project || {})].join(" ").toLowerCase().includes(search)));
+}
+
+class GitHubPanelProjects {
+  _clearProjectBoard() {
+    this._projectBoardSeq = (this._projectBoardSeq || 0) + 1;
+    this._projectBoard = null;
+    this._projectBoardBusy = false;
+    this._projectBoardFilters = {};
+    this._renderProjectBoard();
+  }
+
+  async _loadProjectBoard() {
+    if (this._hass?.user?.is_admin !== true || this._tab !== "projects") return;
+    const seq = (this._projectBoardSeq = (this._projectBoardSeq || 0) + 1);
+    this._projectBoardBusy = true;
+    this._projectBoard = null;
+    this._renderProjectBoard();
+    try {
+      const result = await this._hass.callWS({ type: "github_card/project_board" });
+      if (seq !== this._projectBoardSeq || this._tab !== "projects" || this._hass?.user?.is_admin !== true) return;
+      this._projectBoard = result;
+    } catch {
+      if (seq !== this._projectBoardSeq || this._tab !== "projects" || this._hass?.user?.is_admin !== true) return;
+      this._projectBoard = { configured: true, error: "cannot_connect", issues: [] };
+    }
+    this._projectBoardBusy = false;
+    this._renderProjectBoard();
+  }
+
+  _renderProjectBoard() {
+    const host = this.shadowRoot?.getElementById?.("projects");
+    if (!host) return;
+    const esc = githubPanelEsc;
+    const s = BOARD_COPY[this._lang()] || BOARD_COPY.en;
+    const data = this._projectBoard;
+    const admin = this._hass?.user?.is_admin === true;
+    if (!admin) { host.innerHTML = `<div class="card cbody">${esc(s.denied)}</div>`; return; }
+    if (this._projectBoardBusy || !data) { host.innerHTML = `<div class="card cbody">${esc(this._t("loading"))}</div>`; return; }
+    const filters = this._projectBoardFilters ||= {};
+    const all = (Array.isArray(data.issues) ? data.issues : []).filter((row) => row && row.state === "OPEN" && boardIssueName.test(row.repo || "") && Number.isSafeInteger(row.number) && row.number > 0);
+    const mode = ["table", "list"].includes(this._projectBoardMode) ? this._projectBoardMode : "board";
+    const choices = {
+      repo: projectBoardOrder(all.map((row) => row.repo)),
+      status: projectBoardOrder([...(Array.isArray(data.status_order) ? data.status_order.filter((x) => typeof x === "string" && x) : []), ...all.map((row) => boardValue(row, "status")).filter(Boolean)], data.status_order),
+      priority: projectBoardOrder(all.map((row) => boardValue(row, "priority")).filter(Boolean), data.priority_order),
+      label: projectBoardOrder(all.flatMap(boardLabels)),
+    };
+    if (!data.error) for (const key of Object.keys(choices)) {
+      if (filters[key] && !choices[key].includes(filters[key])) delete filters[key];
+    }
+    const rows = projectBoardFilter(all, filters);
+    const dropdown = (key, title, values) => `<label class="pb-filter"><span>${esc(title)}</span><select data-pb-filter="${key}"><option value="">${esc(s.all)}</option>${values.map(([value, name]) => `<option value="${esc(value)}"${filters[key] === value ? " selected" : ""}>${esc(name)}</option>`).join("")}</select></label>`;
+    const option = (key, title) => dropdown(key, title, choices[key].map((value) => [value, value]));
+    const projectUrl = boardName.test(data.owner || "") && Number.isSafeInteger(data.number) && data.number > 0
+      ? "https://github.com/users/" + encodeURIComponent(data.owner) + "/projects/" + data.number : "";
+    const header = `<div class="card cbody pb-header"><div class="pb-title"><h2>${esc(data.title || this._t("projects"))}</h2><span>${rows.length}/${all.length}</span><span class="grow"></span>
+      ${projectUrl ? `<a class="act quiet" href="${esc(projectUrl)}" target="_blank" rel="noopener noreferrer">${esc(s.link)}</a>` : ""}
+      <button class="act quiet" data-pb-refresh>${githubPanelIcon("refresh")}${esc(s.refresh)}</button></div>
+      ${data.configured && !data.error ? `<div class="pb-filters"><label class="pb-filter"><span>${esc(s.search)}</span><input type="search" data-pb-filter="search" value="${esc(filters.search || "")}"></label>
+      ${option("repo", s.repo)}${option("status", s.status)}${option("priority", s.priority)}${option("label", s.label)}
+      <button class="act quiet" data-pb-clear>${esc(s.clear)}</button></div>
+      <div class="pb-modes"><button class="act quiet" data-pb-mode="board" aria-pressed="${mode === "board"}">${esc(s.board)}</button><button class="act quiet" data-pb-mode="table" aria-pressed="${mode === "table"}">${esc(s.table)}</button><button class="act quiet" data-pb-mode="list" aria-pressed="${mode === "list"}">${esc(s.list)}</button></div>` : ""}
+      ${data.configured && !data.error ? `<p class="note">${esc(s.scope)}</p>` : ""}${data.hidden || data.omitted ? `<p class="note">${esc(s.limited)} ${esc(s.hidden)}: ${Number(data.hidden) || 0} · ${esc(s.omitted)}: ${Number(data.omitted) || 0}</p>` : ""}</div>`;
+    const link = (row) => "https://github.com/" + row.repo.split("/").map(encodeURIComponent).join("/") + "/issues/" + row.number;
+    const labels = (row) => boardLabels(row).map((label) => `<span class="pb-tag">${esc(label)}</span>`).join("");
+    const fields = (row) => [["priority", s.priority], ["iteration", s.iteration], ["target_date", s.date], ["package", s.package]].map(([key, title]) => boardValue(row, key) ? `<span class="pb-tag">${esc(title)}: ${esc(boardValue(row, key))}</span>` : "").join("");
+    const tile = (row) => `<a class="pb-item" href="${esc(link(row))}" target="_blank" rel="noopener noreferrer"><strong>${esc(row.title)}</strong><small>${esc(row.repo)} #${row.number} · ${esc(boardValue(row, "status") || s.unassigned)}</small><div class="pb-tags">${fields(row)}${labels(row)}</div></a>`;
+    const configured = Array.isArray(data.status_order) ? data.status_order.filter((x) => typeof x === "string" && x) : [];
+    const statuses = projectBoardOrder([...(filters.status ? [filters.status] : configured), ...rows.map((row) => boardValue(row, "status"))], configured);
+    const board = `<div class="pb-board">${statuses.map((status) => {
+      const group = rows.filter((row) => boardValue(row, "status") === status);
+      return `<section class="pb-lane"><h3>${esc(status || s.unassigned)} <span>${group.length}</span></h3>${group.map(tile).join("")}</section>`;
+    }).join("")}</div>`;
+    const list = `<div class="card cbody pb-list">${rows.map(tile).join("")}</div>`;
+    const table = `<div class="card pb-table"><table><thead><tr>${[s.issue, s.status, s.priority, s.iteration, s.date, s.package, s.label].map((title) => `<th>${esc(title)}</th>`).join("")}</tr></thead><tbody>${rows.map((row) => `<tr><td><a href="${esc(link(row))}" target="_blank" rel="noopener noreferrer">${esc(row.title)}</a><small>${esc(row.repo)} #${row.number}</small></td><td>${esc(boardValue(row, "status") || "—")}</td><td>${esc(boardValue(row, "priority") || "—")}</td><td>${esc(boardValue(row, "iteration") || "—")}</td><td>${esc(boardValue(row, "target_date") || "—")}</td><td>${esc(boardValue(row, "package") || "—")}</td><td><div class="pb-tags">${labels(row)}</div></td></tr>`).join("")}</tbody></table></div>`;
+    host.innerHTML = header + (!data.configured ? `<div class="card cbody">${esc(s.setup)}</div>` : data.error ? `<div class="card cbody">${esc(s.unavailable)} (${esc(data.error)})</div>` : (rows.length || (mode === "board" && statuses.length) ? (mode === "board" ? board : mode === "list" ? list : table) : `<div class="card cbody">${esc(s.empty)}</div>`));
+    host.querySelector("[data-pb-refresh]")?.addEventListener("click", () => this._loadProjectBoard());
+    host.querySelector("[data-pb-clear]")?.addEventListener("click", () => { this._projectBoardFilters = {}; this._renderProjectBoard(); });
+    for (const control of host.querySelectorAll?.("[data-pb-filter]") || []) control.addEventListener("change", () => { filters[control.dataset.pbFilter] = control.value; this._renderProjectBoard(); });
+    for (const control of host.querySelectorAll?.("[data-pb-mode]") || []) control.addEventListener("click", () => { this._projectBoardMode = control.dataset.pbMode; this._renderProjectBoard(); });
+  }
+}
+
+githubPanelMixin(GitHubPanel, GitHubPanelProjects);
 
 // Branches tab: the old branches of your repositories, and deleting them with gh.
 // Its methods join GitHubPanel (githubPanelMixin): the panel stays one element, split per tab for reading.
