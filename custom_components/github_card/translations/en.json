@@ -7,7 +7,7 @@
       },
       "reconfigure": {
         "title": "GitHub authentication",
-        "description": "Enter a new PAT. Leaving the field empty removes the saved token and restores OAuth. PAT support is under development.",
+        "description": "Enter a new PAT. Leaving the field empty removes the saved token and restores OAuth. Private repositories appear in My repositories. Expand one to see its open issues and pull requests.",
         "data": {
           "personal_access_token": "Personal access token"
         }
