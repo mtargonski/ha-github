@@ -79,7 +79,7 @@ from .gh_cli import MAX_DESCRIPTION, MAX_HOMEPAGE, MAX_TOPICS, VISIBILITIES, asy
 from .items import async_items, async_mine, async_owned_todo, async_repo_items, current_items, current_todo
 from .owned import async_owned, current_owned
 from .private_repositories import async_private_items, async_private_snapshot, merge_owned, merge_todo, pat_token
-from .projects import enrich_issues, project_credentials
+from .projects import async_project_board, enrich_issues, project_credentials
 from .repositories import async_add_repository, async_apply, async_overview
 from .settings import PROTECT, RULESETS_FROM, config_entry, hide_toolbar, settings
 
@@ -116,6 +116,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         _ws_subscribe_owned,
         _ws_owned_todo,
         _ws_dashboard_issues,
+        _ws_project_board,
         _ws_repo_items,
         _ws_branches,
         _ws_delete_branches,
@@ -359,6 +360,14 @@ async def _ws_dashboard_issues(hass: HomeAssistant, connection: websocket_api.Ac
             result["project"] = diagnostic
     # The card only needs these fields. In particular no PR data or configuration entry is sent.
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/project_board"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_project_board(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Expose the selected Projects board to administrators only."""
+    connection.send_result(msg["id"], await async_project_board(hass))
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe_owned"})
