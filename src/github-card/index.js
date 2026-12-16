@@ -10,4 +10,5 @@ import "./discovery.js";
 import "./styles.js";
 import "./cards.js";
 import "./visual-editors.js";
+import "./issues-card.js";
 import "./register.js";
