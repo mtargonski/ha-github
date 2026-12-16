@@ -38,6 +38,154 @@ export function issueBoardFilter(rows, filters = {}, prefix = "status") {
 }
 
 class GitHubPanelIssuesBoard {
+
+  _savedBoardSnapshot(name) {
+    const filters = this._issueBoardFilters || {};
+    return {
+      name: String(name || "").trim(),
+      repository: this._issueBoardRepo || "",
+      prefix: normalizePrefix(this._boardPrefix ?? this._settings?.issue_board_prefix),
+      columns: normalizeIssueColumns(this._boardColumns ?? this._settings?.issue_board_columns, ISSUE_BOARD_COLUMNS).join(","),
+      filters: Object.fromEntries(["status","priority","area","label"].map(key=>[key,String(filters[key] || "")])),
+      preferences: this._boardPreferences(),
+    };
+  }
+
+  _boardViewsCurrent(hass, epoch) {
+    return this._tab==="issuesboard" && this._hass?.user?.is_admin===true &&
+      this._hass?.user?.id===hass?.user?.id && this._hass?.connection===hass?.connection &&
+      this._boardViewsEpoch===epoch;
+  }
+
+  _acceptBoardViews(response) {
+    if (!Array.isArray(response?.views) || !Number.isSafeInteger(response.revision) || response.revision<0) return false;
+    this._boardViews=response.views.filter(item=>/^[0-9a-f]{32}$/.test(item?.id||"") &&
+      typeof item?.view?.name==="string" && item.view.preferences && item.view.filters).slice(0,12);
+    this._boardViewsRevision=response.revision;
+    return true;
+  }
+
+  async _loadBoardViews() {
+    if (this._hass?.user?.is_admin!==true || this._tab!=="issuesboard" || this._boardViewsBusy) return;
+    const hass=this._hass, epoch=this._boardViewsEpoch;
+    this._boardViewsBusy=true;
+    this._boardViewsMessage="";
+    try {
+      const result=await hass.callWS({type:"github_card/board_views",action:"list"});
+      if(!this._boardViewsCurrent(hass,epoch)) return;
+      if(!result?.ok || !this._acceptBoardViews(result)) this._boardViewsMessage=result?.error||"request_failed";
+    } catch {
+      if(this._boardViewsCurrent(hass,epoch)) this._boardViewsMessage="request_failed";
+    } finally {
+      if(this._boardViewsCurrent(hass,epoch)){
+        this._boardViewsBusy=false;
+        this._renderIssueBoard();
+      }
+    }
+  }
+
+  async _selectBoardView(id) {
+    if(this._hass?.user?.is_admin!==true || this._tab!=="issuesboard" || this._boardViewsBusy)return;
+    const item=(this._boardViews||[]).find(row=>row.id===id);
+    if(id&&!item)return;
+    this._boardSelectedView=item?.id||"";
+    this._boardViewName=item?.view?.name||"";
+    this._boardDeleteConfirm=false;
+    this._boardViewsMessage="";
+    this._boardPrefixError=false;
+    this._boardPrefsResult="";
+    this._boardPrefix=item?normalizePrefix(item.view.prefix):undefined;
+    this._boardColumns=item?normalizeIssueColumns(item.view.columns,ISSUE_BOARD_COLUMNS).join(","):undefined;
+    this._boardPrefs=item?normalizeBoardPreferences(item.view.preferences):undefined;
+    this._issueBoardMode=undefined;
+    this._issueBoardState=undefined;
+    this._issueBoardRepo=item?.view?.repository||"";
+    this._issueBoardFilters=item?Object.fromEntries(["status","priority","area","label"].map(key=>[key,String(item.view.filters[key]||"")])):{};
+    await this._loadIssueBoard();
+  }
+
+  async _writeBoardView(action) {
+    if(this._hass?.user?.is_admin!==true || this._tab!=="issuesboard" || this._boardViewsBusy ||
+       !Number.isSafeInteger(this._boardViewsRevision))return;
+    if(!["create","update","rename","delete"].includes(action))return;
+    const item=(this._boardViews||[]).find(row=>row.id===this._boardSelectedView);
+    if(action!=="create"&&!item)return;
+    if((action==="create"||action==="update")&&(!this._issueBoard||this._issueBoard.error))return;
+    if(action==="delete"&&!this._boardDeleteConfirm){
+      this._boardDeleteConfirm=true;
+      this._renderIssueBoard();
+      return;
+    }
+    const name=String(this._boardViewName||"").trim();
+    if(action!=="delete"&&(!name||name.length>60)){
+      this._boardViewsMessage="invalid_view";
+      this._renderIssueBoard();
+      return;
+    }
+    const hass=this._hass,epoch=this._boardViewsEpoch;
+    const request={type:"github_card/board_views",action,revision:this._boardViewsRevision};
+    if(action!=="create")request.view_id=item.id;
+    if(action==="create"||action==="update")request.view=this._savedBoardSnapshot(name);
+    if(action==="rename")request.name=name;
+    this._boardViewsBusy=true;
+    this._boardDeleteConfirm=false;
+    this._boardViewsMessage="";
+    this._renderIssueBoard();
+    let deleted=false;
+    try {
+      const result=await hass.callWS(request);
+      if(!this._boardViewsCurrent(hass,epoch))return;
+      this._acceptBoardViews(result);
+      if(!result?.ok){
+        this._boardViewsMessage=result?.error||"request_failed";
+        // A different tab may have deleted the selected profile.
+        if(!(this._boardViews||[]).some(row=>row.id===this._boardSelectedView)) this._boardSelectedView="";
+        return;
+      }
+      this._boardSelectedView=result.selected||"";
+      this._boardViewName=(this._boardViews||[]).find(row=>row.id===result.selected)?.view?.name||"";
+      this._boardViewsMessage="saved";
+      deleted=action==="delete";
+    } catch {
+      if(this._boardViewsCurrent(hass,epoch))this._boardViewsMessage="request_failed";
+    } finally {
+      if(this._boardViewsCurrent(hass,epoch)){
+        this._boardViewsBusy=false;
+        if(deleted){await this._selectBoardView("");this._boardViewsMessage="deleted";}
+        this._renderIssueBoard();
+      }
+    }
+  }
+
+  _savedBoardViewsHtml(tr) {
+    const esc=githubPanelEsc;
+    const views=this._boardViews||[];
+    const item=views.find(row=>row.id===this._boardSelectedView);
+    const busy=this._boardViewsBusy;
+    const unavailable=!Array.isArray(this._boardViews);
+    const blocked=busy||unavailable;
+    const noData=!this._issueBoard||!!this._issueBoard.error;
+    const current=item?this._savedBoardSnapshot(item.view.name):null;
+    const dirty=item&&JSON.stringify(current)!==JSON.stringify({
+      name:item.view.name,repository:item.view.repository,prefix:item.view.prefix,columns:item.view.columns,
+      filters:Object.fromEntries(["status","priority","area","label"].map(key=>[key,String(item.view.filters[key]||"")])),
+      preferences:normalizeBoardPreferences(item.view.preferences)});
+    const messages={saved:tr("View saved","Zapisano widok"),deleted:tr("View deleted","Usunięto widok"),
+      conflict:tr("Views changed in another tab. Review and retry.","Widoki zmieniono w innej karcie. Sprawdź i ponów zapis."),
+      duplicate_name:tr("This name already exists","Taka nazwa już istnieje"),limit:tr("View limit reached (12)","Osiągnięto limit 12 widoków"),
+      invalid_view:tr("Invalid view or name","Nieprawidłowy widok lub nazwa"),not_found:tr("View no longer exists","Widok już nie istnieje"),
+      storage_failed:tr("Could not save views","Nie udało się zapisać widoków"),request_failed:tr("Could not load views","Nie udało się pobrać widoków")};
+    const button=(action,label,disabled=false)=>`<button class="act quiet" data-pb-view-action="${action}"${disabled?" disabled":""}>${esc(label)}</button>`;
+    return `<div class="pb-saved"><label class="pb-filter"><span>${esc(tr("Saved views","Zapisane widoki"))}</span>
+      <select data-pb-view-select${blocked?" disabled":""}><option value="">${esc(tr("Default / custom","Domyślny / własny"))}</option>${views.map(row=>`<option value="${esc(row.id)}"${row.id===this._boardSelectedView?" selected":""}>${esc(row.view.name)}</option>`).join("")}</select></label>
+      ${dirty?`<small class="note">${esc(tr("Unsaved changes","Niezapisane zmiany"))}</small>`:""}
+      ${unavailable?button("list",tr("Load views","Wczytaj widoki"),busy):`<details class="pb-view-editor"${this._boardViewEditorOpen?" open":""}><summary>${esc(tr("Manage views","Zarządzaj widokami"))}</summary>
+        <label class="pb-filter"><span>${esc(tr("View name","Nazwa widoku"))}</span><input data-pb-view-name maxlength="60" value="${esc(this._boardViewName||"")}" placeholder="${esc(tr("e.g. HomeLab","np. HomeLab"))}"${busy?" disabled":""}></label>
+        <div class="pb-pref-actions">${button("create",tr("Save new","Zapisz nowy"),blocked||noData||views.length>=12)}${button("update",tr("Update selected","Aktualizuj wybrany"),blocked||noData||!item)}${button("rename",tr("Rename","Zmień nazwę"),blocked||!item)}${button("delete",this._boardDeleteConfirm?tr("Confirm deletion","Potwierdź usunięcie"):tr("Delete","Usuń"),blocked||!item)}${this._boardDeleteConfirm?button("cancel",tr("Cancel","Anuluj")):""}</div>
+        <small>${esc(tr("Saved privately for your HA administrator account. Includes scope, label filters and layout, not search text. Switching views discards unsaved changes.","Zapis tylko dla Twojego konta administratora HA. Obejmuje repozytorium, filtry etykiet i układ, bez tekstu wyszukiwania. Zmiana widoku odrzuca niezapisane zmiany."))}</small></details>`}
+      ${this._boardViewsMessage?`<p class="note" role="status">${esc(messages[this._boardViewsMessage]||tr("Could not load or save views","Nie udało się wczytać lub zapisać widoków"))}</p>`:""}</div>`;
+  }
+
   _boardPreferences() {
     return normalizeBoardPreferences({...this._settings,...this._boardPrefs,
       issue_board_mode:this._issueBoardMode ?? this._boardPrefs?.issue_board_mode ?? this._settings?.issue_board_mode,
@@ -86,7 +234,7 @@ class GitHubPanelIssuesBoard {
     if (!minutes || !this.isConnected || this._tab!=="issuesboard" || this._hass?.user?.is_admin!==true) return;
     this._boardRefreshTimer=setTimeout(()=>{
       const active=this.shadowRoot?.activeElement;
-      if(typeof document!=="undefined" && document.visibilityState==="visible" && !this._issueBoardBusy && !this._boardPrefsBusy && !this._boardDrag && !active?.matches?.("input,select,textarea,button")) this._loadIssueBoard(false,true);
+      if(typeof document!=="undefined" && document.visibilityState==="visible" && !this._issueBoardBusy && !this._boardPrefsBusy && !this._boardViewsBusy && !this._boardDrag && !active?.matches?.("input,select,textarea,button")) this._loadIssueBoard(false,true);
       else this._scheduleBoardRefresh();
     },minutes*60000);
   }
@@ -100,6 +248,7 @@ class GitHubPanelIssuesBoard {
     this._boardPrefixError = false;
     this._issueBoardFilters = {};
     this._renderIssueBoard();
+    if(this._boardSelectedView)return;
     try {
       const result = await hass.callWS({type:"github_card/update_settings", issue_board_prefix:prefix});
       if (!result?.ok) throw new Error("not_saved");
@@ -119,6 +268,7 @@ class GitHubPanelIssuesBoard {
     this._boardColumns = columns;
     this._boardPrefixError = false;
     this._renderIssueBoard();
+    if(this._boardSelectedView)return;
     try {
       const result = await hass.callWS({type:"github_card/update_settings", issue_board_columns:columns});
       if (!result?.ok) throw new Error("not_saved");
@@ -132,6 +282,16 @@ class GitHubPanelIssuesBoard {
   }
 
   _clearIssueBoard() {
+    if(this._boardSelectedView){this._boardPrefs=undefined;this._boardPrefix=undefined;this._boardColumns=undefined;this._issueBoardMode=undefined;}
+    this._boardViewsEpoch=(this._boardViewsEpoch||0)+1;
+    this._boardViews=undefined;
+    this._boardViewsRevision=undefined;
+    this._boardViewsBusy=false;
+    this._boardViewsMessage="";
+    this._boardSelectedView="";
+    this._boardViewName="";
+    this._boardDeleteConfirm=false;
+    this._boardViewEditorOpen=false;
     clearTimeout(this._boardRefreshTimer);
     this._boardDrag = null;
     this._boardLastRefresh = null;
@@ -150,6 +310,7 @@ class GitHubPanelIssuesBoard {
   async _loadIssueBoard(refresh = false, background = false) {
     if (this._hass?.user?.is_admin !== true || this._tab !== "issuesboard") return;
     const seq = (this._issueBoardSeq = (this._issueBoardSeq || 0) + 1);
+    if(this.isConnected && this._boardViews===undefined && !this._boardViewsBusy && !this._boardViewsMessage) this._loadBoardViews();
     const requestedState = this._boardPreferences().issue_board_state;
     this._boardRequestedState = requestedState;
     this._issueBoardBusy = true;
@@ -189,6 +350,7 @@ class GitHubPanelIssuesBoard {
     const tr = (en, polish) => pl ? polish : en;
     const availableRepos = issueBoardOrder([...(Array.isArray(data.repositories) ? data.repositories.filter(name => boardIssueName.test(name)) : []), ...all.map(row => row.repo)]);
     const scope = this._issueBoardRepo || "";
+    if(scope&&!availableRepos.includes(scope))availableRepos.push(scope);
     const state = prefs.issue_board_state;
     const columns = visibleIssueColumns(normalizeIssueColumns(this._boardColumns ?? this._settings?.issue_board_columns, ISSUE_BOARD_COLUMNS), all, prefix, true, prefs.issue_board_show_labels);
     const catalogLabels = Object.entries(data.error ? {} : data.label_catalog || {}).filter(([repo]) => !filters.repo || filters.repo === repo).flatMap(([, labels]) => Array.isArray(labels) ? labels : []);
@@ -222,6 +384,7 @@ class GitHubPanelIssuesBoard {
     const header = `<div class="card cbody pb-header pb-header-v12"><div class="pb-title"><h2>${esc(s.title)}</h2><span class="pb-count">${rows.length}/${Math.max(all.length, Number(data.total) || 0)}</span><span class="grow"></span>
       ${this._boardLastRefresh?`<small class="pb-last">${esc(tr("Loaded","Odczytano"))}: ${esc(new Date(this._boardLastRefresh).toLocaleTimeString(pl?"pl-PL":"en-US",{hour:"2-digit",minute:"2-digit"}))}</small>`:""}
       <button class="act quiet" data-pb-refresh${this._issueBoardBusy?" disabled":""}>${githubPanelIcon("refresh")}${esc(s.refresh)}</button></div>
+      ${this._savedBoardViewsHtml(tr)}
       <div class="pb-filters pb-primary"><label class="pb-filter"><span>${esc(s.search)}</span><input type="search" data-pb-filter="search" value="${esc(filters.search || "")}" placeholder="${esc(tr("Title, #number, label…","Tytuł, #numer, etykieta…"))}"></label>
       <label class="pb-filter"><span>${esc(s.scope)}</span><select data-pb-scope><option value="">${esc(s.all)}</option>${availableRepos.map(repo => `<option value="${esc(repo)}"${scope === repo ? " selected" : ""}>${esc(repo)}</option>`).join("")}</select></label>
       <label class="pb-filter"><span>${esc(s.state)}</span><select data-pb-state>${[["ALL",s.all],["OPEN",s.open],["CLOSED",s.closed]].map(([key,title]) => `<option value="${key}"${state===key?" selected":""}>${esc(title)}</option>`).join("")}</select></label></div>
@@ -249,6 +412,10 @@ class GitHubPanelIssuesBoard {
     const table = `<div class="card pb-table" style="--issue-table-min:${Math.max(400,columns.length*120)}px"><table><colgroup>${columns.map(key=>`<col${key==="issue"?' style="width:40%"':""}>`).join("")}</colgroup><thead><tr>${columns.map(key=>`<th>${esc(issueColumnTitle(key,s))}</th>`).join("")}</tr></thead><tbody>${rows.map(row=>`<tr>${columns.map(key=>`<td>${cell(row,key)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
     host.innerHTML = header + (data.error ? `<div class="card cbody">${esc(s.unavailable)} (${esc(data.error)})</div>` : (rows.length || (mode === "board" && statuses.length) ? (mode === "board" ? board : mode === "list" ? list : table) : `<div class="card cbody">${esc(s.empty)}</div>`));
     const boardEl=host.querySelector(".pb-board");if(boardEl)boardEl.scrollLeft=scrollLeft;
+    host.querySelector("[data-pb-view-select]")?.addEventListener("change",e=>this._selectBoardView(e.target.value));
+    host.querySelector("[data-pb-view-name]")?.addEventListener("input",e=>{this._boardViewName=e.target.value;});
+    host.querySelector(".pb-view-editor")?.addEventListener("toggle",e=>{this._boardViewEditorOpen=e.target.open;});
+    for(const button of host.querySelectorAll?.("[data-pb-view-action]")||[])button.addEventListener("click",()=>{const action=button.dataset.pbViewAction;if(action==="list")this._loadBoardViews();else if(action==="cancel"){this._boardDeleteConfirm=false;this._renderIssueBoard();}else this._writeBoardView(action);});
     host.querySelector(".pb-advanced")?.addEventListener("toggle",e=>{this._boardAdvancedOpen=e.target.open;});
     for(const button of host.querySelectorAll?.("[data-pb-quick]")||[])button.addEventListener("click",()=>{filters.status=button.dataset.pbQuick;this._renderIssueBoard();});
     for(const button of host.querySelectorAll?.("[data-pb-move]")||[])button.addEventListener("click",()=>{const source=button.dataset.pbMove,i=this._boardLaneOrder.indexOf(source);const dir=button.dataset.direction;this._moveBoardLane(source,this._boardLaneOrder[i+Number(dir)]);[...(host.querySelectorAll?.("[data-pb-move]")||[])].find(el=>el.dataset.pbMove===source&&el.dataset.direction===dir)?.focus?.();});

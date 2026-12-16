@@ -1184,3 +1184,67 @@ test("board refresh is opt-in and only schedules while connected as admin",async
   p._scheduleBoardRefresh();
   assert.equal(timers.length,count);
 });
+
+
+test("saved board views capture presentation and labels, never free search or issue payloads",async()=>{
+  const p=panel();p._hass.language="pl";p._hass.user={is_admin:true,id:"admin"};p._tab="issuesboard";
+  const host={innerHTML:"",querySelector:()=>null,querySelectorAll:()=>[]};
+  p.shadowRoot.getElementById=id=>id==="issuesboard"?host:null;
+  p._settings={issue_board_mode:"table",issue_board_state:"OPEN"};
+  p._issueBoardRepo="owner/private";p._issueBoardFilters={area:"area:ha",search:"secret search",status:"testing"};
+  p._issueBoard={total:1,issues:[{repo:"owner/private",number:1,title:"secret title",state:"OPEN",labels:[{name:"area:ha"},{name:"status:testing"}]}]};
+  p._boardViews=[];p._boardViewsRevision=0;p._boardViewName="HomeLab";
+  const ident="a".repeat(32);let request;
+  p._hass.callWS=async msg=>{
+    request=msg;
+    if(msg.type==="github_card/board_views")return {ok:true,revision:1,selected:ident,views:[{id:ident,view:msg.view}]};
+    return {total:0,issues:[]};
+  };
+  await p._writeBoardView("create");
+  assert.equal(request.action,"create");
+  assert.equal(request.view.repository,"owner/private");
+  assert.equal(request.view.filters.area,"area:ha");
+  assert.equal(request.view.filters.status,"testing");
+  assert.equal(request.view.preferences.issue_board_mode,"table");
+  assert.doesNotMatch(JSON.stringify(request),/secret search|secret title/);
+  assert.match(host.innerHTML,/Zapisane widoki/);
+  assert.match(host.innerHTML,/HomeLab/);
+  p._issueBoardFilters={search:"another search"};
+  await p._selectBoardView(ident);
+  assert.equal(request.type,"github_card/dashboard_issues");
+  assert.equal(request.repository,"owner/private");
+  assert.equal(request.board_state,"OPEN");
+  assert.equal(p._issueBoardFilters.area,"area:ha");
+  assert.equal(p._issueBoardFilters.search,undefined);
+  const oldSettings=p._settings;
+  await p._saveBoardPrefix("stage");
+  assert.equal(p._boardPrefix,"stage");
+  assert.equal(p._settings,oldSettings);
+  assert.match(host.innerHTML,/Niezapisane zmiany/);
+  await p._selectBoardView("");
+  assert.equal(request.repository,"");
+  assert.equal(p._boardPrefix,undefined);
+});
+
+test("saved views reject late responses after identity change and require explicit delete confirmation",async()=>{
+  const p=panel();p._hass.user={is_admin:true,id:"admin"};p._tab="issuesboard";
+  let resolve;p._hass.callWS=()=>new Promise(r=>{resolve=r;});
+  const pending=p._loadBoardViews();
+  p._clearIssueBoard();
+  p._hass.user={is_admin:false,id:"other"};
+  resolve({ok:true,revision:1,views:[]});
+  await pending;
+  assert.equal(p._boardViews,undefined);
+  p._hass.user={is_admin:true,id:"admin"};
+  const ident="b".repeat(32);
+  p._boardViews=[{id:ident,view:p._savedBoardSnapshot("Test")}];
+  p._boardSelectedView=ident;p._boardViewsRevision=0;
+  let calls=0;p._hass.callWS=async msg=>{calls++;return msg.type==="github_card/board_views"?{ok:true,revision:1,views:[],selected:null}:{total:0,issues:[]};};
+  await p._writeBoardView("delete");
+  assert.equal(calls,0);
+  assert.equal(p._boardDeleteConfirm,true);
+  await p._writeBoardView("delete");
+  assert.equal(calls,2);
+  assert.equal(p._boardSelectedView,"");
+  assert.equal(p._boardViewsMessage,"deleted");
+});

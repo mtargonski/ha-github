@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.27.4-dev.13 - 2026-12-16
+
+- Named Issues Board views: save, switch, update, rename and delete up to 12 views per HA administrator. Includes explicitly selected repository scope, label filters, grouping, table columns and layout preferences; excludes free-text search and issue payloads.
+- Private HA Store, authenticated per-user access, optimistic revision checks, explicit deletion confirmation and separate profile overrides. No new PAT, no write-back to GitHub. All dev.12 UX changes included.
+
 ## 2.27.4-dev.12 - 2026-12-16
 
 - Compact Issues Board header with collapsible advanced filters, quick status filters and friendly group names.

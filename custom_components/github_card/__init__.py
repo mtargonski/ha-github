@@ -17,6 +17,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.storage import Store
 
 from .account import forget_account
+from .board_views import async_remove_board_views
 from .const import BADGE_URL, CARD_URL, DEFAULTS, DOMAIN, LEGACY_CARD_PATH, PANEL_PATH, PANEL_URL, VERSION
 from .issue_notifications import IssueWorkflowPoller, STORAGE_KEY
 
@@ -122,6 +123,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Drop the card resource and opaque workflow baseline."""
     await Store(hass, 1, STORAGE_KEY, private=True).async_remove()
+    await async_remove_board_views(hass)
     if (resources := _storage_resources(hass)) is None:
         return
     hass.data[CARD_LOADED] = False

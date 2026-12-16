@@ -256,6 +256,14 @@ export const GITHUB_PANEL_STYLE = `
     .pb-header-v12 .pb-filter input,.pb-header-v12 .pb-filter select { padding:6px 8px; min-height:34px; }
     .pb-count { border-radius:12px; background:var(--secondary-background-color); padding:3px 8px; font-variant-numeric:tabular-nums; }
     .pb-last { color:var(--secondary-text-color); font-size:11px; }
+    .pb-saved { display:flex; flex-wrap:wrap; align-items:end; gap:8px; margin:8px 0; }
+    .pb-saved > .pb-filter { flex:0 1 270px; min-width:160px; }
+    .pb-view-editor { flex:1 1 220px; min-width:160px; }
+    .pb-view-editor[open] { flex-basis:100%; padding:8px; border:1px solid var(--divider-color); border-radius:8px; }
+    .pb-view-editor summary { cursor:pointer; padding:6px; font-size:13px; font-weight:600; }
+    .pb-view-editor .pb-filter { max-width:400px; margin-top:8px; }
+    .pb-saved p[role=status] { flex-basis:100%; margin:0; }
+    @media (max-width:600px) { .pb-saved > .pb-filter { flex:1 1 100%; } .pb-view-editor { flex-basis:100%; } }
     .pb-toolbar,.pb-quick { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
     .pb-toolbar { justify-content:space-between; margin:8px 0; }
     .pb-quick [aria-pressed=true] { border-color:var(--gh-accent); color:var(--primary-text-color); background:var(--secondary-background-color); }

@@ -43,6 +43,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 
 from .account import access_token
 from .board_data import async_board_data
+from .board_views import VIEW_ID, VIEW_NAME, VIEW_SCHEMA, async_board_views
 from .branches import MAX_DELETE, async_branches, async_delete
 from .const import (
     CONF_BRANCH_AGE_DAYS,
@@ -130,6 +131,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         _ws_settings,
         _ws_update_settings,
         _ws_workflow_action,
+        _ws_board_views,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -576,3 +578,26 @@ async def _ws_workflow_action(hass: HomeAssistant, connection: websocket_api.Act
     result = await poller.async_action(msg["action"])
     connection.send_result(msg["id"], {"result": result, "workflow_status": poller.last_result,
                                       "workflow_diagnostics": poller.diagnostics()})
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/board_views",
+    vol.Required("action"): vol.In(("list", "create", "update", "rename", "delete")),
+    vol.Optional("revision"): vol.All(int, vol.Range(min=0)),
+    vol.Optional("view_id"): VIEW_ID,
+    vol.Optional("name"): VIEW_NAME,
+    vol.Optional("view"): VIEW_SCHEMA,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_board_views(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    if config_entry(hass) is None:
+        connection.send_result(msg["id"], {"ok": False, "error": "not_found"})
+        return
+    try:
+        # msg["id"] is reserved for the WebSocket request, not the saved view.
+        payload = {**msg, "id": msg.get("view_id")}
+        result = await async_board_views(hass, connection.user.id, payload)
+    except Exception:
+        result = {"ok": False, "error": "storage_failed"}
+    connection.send_result(msg["id"], result)
